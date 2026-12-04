@@ -2121,7 +2121,7 @@ async function setupSendSocket() {
                         rememberBandScan(data.value);
                     }
 
-                    if (data.type === 'sigArrayPoints' && Array.isArray(data.value) && progressiveScanEnabledClient && !progressiveScanMissedStart && !localStorageItem.progressiveScanDisabled) {
+                    if (data.type === 'sigArrayPoints' && Array.isArray(data.value) && progressiveScanEnabledClient && !progressiveScanMissedStart && progressiveScanBounds && !localStorageItem.progressiveScanDisabled) {
                         for (const point of data.value) {
                             if (CAL90000 || CAL95500 || CAL100500 || CAL105500) {
                                 point.sig = calibratedSig(point.freq, point.sig).toFixed(2);
@@ -5117,7 +5117,7 @@ function drawGraph() {
 
     // Lets other plugins (e.g. Enhanced Tuning's analog scale overlay) follow the visible range
     window.dispatchEvent(new CustomEvent('spectrum-graph:update', {
-        detail: { minFreq: Number(minFreq), maxFreq: Number(maxFreq), isScanning: !isScanComplete }
+        detail: { minFreq: Number(minFreq), maxFreq: Number(maxFreq), isScanning: isUpdating }
     }));
 
     if (localStorageItem.enableSmoothing) {
