@@ -4122,6 +4122,20 @@ function initializeCanvasInteractions() {
     // Scaling factors and bounds
     let xScale, minFreq, freqRange, yScale;
 
+    // For touchscreen, a button mistap shouldn't tune
+    const touchPointer = window.matchMedia('(pointer: coarse)');
+    const BUTTON_TAP_MARGIN = 30;
+
+    function isNearGraphButtons(event) {
+        if (!touchPointer.matches) return false;
+        return [...document.querySelectorAll('#sdr-graph-button-container button')].some(button => {
+            const r = button.getBoundingClientRect();
+            return r.width > 0 &&
+                event.clientX >= r.left - BUTTON_TAP_MARGIN && event.clientX <= r.right + BUTTON_TAP_MARGIN &&
+                event.clientY >= r.top - BUTTON_TAP_MARGIN && event.clientY <= r.bottom + BUTTON_TAP_MARGIN;
+        });
+    }
+
     // Function to draw circle and tooltips
     function updateTooltip(event) {
         // Backdrop for not-yet-revealed frequencies is only meaningful when rescanning the same range
@@ -4140,7 +4154,7 @@ function initializeCanvasInteractions() {
         const logicalMouseX = mouseX + RIGHT_EDGE_SHIFT; // Undo the drawing shift to compare against unshifted graph coordinates
 
         // Hide tooltip in resize area
-        if (mouseY > rect.height - resizeEdge) {
+        if (mouseY > rect.height - resizeEdge || isNearGraphButtons(event)) {
             tooltip.style.visibility = 'hidden';
             return;
         }
@@ -4311,7 +4325,7 @@ function initializeCanvasInteractions() {
         const logicalMouseX = mouseX + RIGHT_EDGE_SHIFT; // Undo the drawing shift to compare against unshifted graph coordinates
 
         // Exclude bottom area from frequency selection
-        if (mouseY > rect.height - resizeEdge) return;
+        if (mouseY > rect.height - resizeEdge || isNearGraphButtons(event)) return;
 
         // Calculate frequency
         const rawFreq = minFreq + (logicalMouseX - xOffset) / xScale; // RIGHT_EDGE_SHIFT
