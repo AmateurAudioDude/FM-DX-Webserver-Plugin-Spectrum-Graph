@@ -4122,17 +4122,18 @@ function initializeCanvasInteractions() {
     // Scaling factors and bounds
     let xScale, minFreq, freqRange, yScale;
 
-    // For touchscreen, a button mistap shouldn't tune
+    // A button mistap or misclick shouldn't tune, with a wider margin for touchscreens
     const touchPointer = window.matchMedia('(pointer: coarse)');
     const BUTTON_TAP_MARGIN = 30;
+    const BUTTON_CLICK_MARGIN = 10;
 
     function isNearGraphButtons(event) {
-        if (!touchPointer.matches) return false;
+        const margin = touchPointer.matches ? BUTTON_TAP_MARGIN : BUTTON_CLICK_MARGIN;
         return [...document.querySelectorAll('#sdr-graph-button-container button')].some(button => {
             const r = button.getBoundingClientRect();
             return r.width > 0 &&
-                event.clientX >= r.left - BUTTON_TAP_MARGIN && event.clientX <= r.right + BUTTON_TAP_MARGIN &&
-                event.clientY >= r.top - BUTTON_TAP_MARGIN && event.clientY <= r.bottom + BUTTON_TAP_MARGIN;
+                event.clientX >= r.left - margin && event.clientX <= r.right + margin &&
+                event.clientY >= r.top - margin && event.clientY <= r.bottom + margin;
         });
     }
 
