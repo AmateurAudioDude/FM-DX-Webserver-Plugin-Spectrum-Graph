@@ -44,6 +44,9 @@ const RIGHT_EDGE_SHIFT = 0.0;                                               // S
 const MARKER_TOLERANCE_PX = 3;                                              // Mouse position tolerance in pixels of marker selection
 const TOOLTIP_WRAP_CHECK_DELAY = 300;                                       // In milliseconds, must match or exceed core's own ~300ms tooltip creation delay
 const TOOLTIP_LINE_HEIGHT = 35;                                             // In px, height of a single-line tooltip
+const HOLD_CHANGE_THRESHOLD_DB = 5;                                         // Change in dB from the held peaks needed to mark a station at the noise floor
+const HOLD_CHANGE_STRENGTH_FACTOR = 0.05;                                   // Extra change needed per dB the station is above the noise floor
+const HOLD_CHANGE_MIN_POINTS = 1;                                           // Adjacent changed points needed, so single-point noise isn't marked
 
 // const plugin update checker variables
 const pluginVersion = '1.5.1';
@@ -101,6 +104,9 @@ const translations = {
     openOnPageLoad: `Open on Page Load`,
     hideExtraButtons: `Hide Extra Buttons`,
     showScanningStatus: `Show Scanning Status`,
+    holdChangeMarkers: `Hold Peaks Markers`,
+    holdChangeIncreases: `Increases (+)`,
+    holdChangeDecreases: `Decreases (-)`,
     progressiveScan: `Progressive Scan`,
     sweepLine: `Sweep Line`,
     colorStyle: `Colour Style`,
@@ -145,6 +151,9 @@ const translations = {
     openOnPageLoad: `Open on Page Load`,
     hideExtraButtons: `Hide Extra Buttons`,
     showScanningStatus: `Show Scanning Status`,
+    holdChangeMarkers: `Hold Peaks Markers`,
+    holdChangeIncreases: `Increases (+)`,
+    holdChangeDecreases: `Decreases (-)`,
     progressiveScan: `Progressive Scan`,
     sweepLine: `Sweep Line`,
     colorStyle: `Color Style`,
@@ -189,6 +198,9 @@ const translations = {
     openOnPageLoad: `Abrir al Cargar la Página`,
     hideExtraButtons: `Ocultar Botones Adicionales`,
     showScanningStatus: `Mostrar Estado de Escaneo`,
+    holdChangeMarkers: `Marcadores de Picos Mantenidos`,
+    holdChangeIncreases: `Aumentos (+)`,
+    holdChangeDecreases: `Disminuciones (-)`,
     progressiveScan: `Escaneo Progresivo`,
     sweepLine: `Línea de Barrido`,
     colorStyle: `Estilo de Color`,
@@ -233,6 +245,9 @@ const translations = {
     openOnPageLoad: `Ouvrir au Chargement de la Page`,
     hideExtraButtons: `Masquer les Boutons Supplémentaires`,
     showScanningStatus: `Afficher l'État du Balayage`,
+    holdChangeMarkers: `Marqueurs des Pics Maintenus`,
+    holdChangeIncreases: `Hausses (+)`,
+    holdChangeDecreases: `Baisses (-)`,
     progressiveScan: `Balayage Progressif`,
     sweepLine: `Ligne de Balayage`,
     colorStyle: `Style de Couleur`,
@@ -277,6 +292,9 @@ const translations = {
     openOnPageLoad: `Beim Laden der Seite Öffnen`,
     hideExtraButtons: `Zusätzliche Schaltflächen Ausblenden`,
     showScanningStatus: `Scan-Status Anzeigen`,
+    holdChangeMarkers: `Markierungen für Gehaltene Spitzen`,
+    holdChangeIncreases: `Anstiege (+)`,
+    holdChangeDecreases: `Rückgänge (-)`,
     progressiveScan: `Progressiver Scan`,
     sweepLine: `Sweep-Linie`,
     colorStyle: `Farbstil`,
@@ -321,6 +339,9 @@ const translations = {
     openOnPageLoad: `Openen bij laden van pagina`,
     hideExtraButtons: `Extra knoppen verbergen`,
     showScanningStatus: `Scanstatus weergeven`,
+    holdChangeMarkers: `Markeringen voor vastgehouden pieken`,
+    holdChangeIncreases: `Stijgingen (+)`,
+    holdChangeDecreases: `Dalingen (-)`,
     progressiveScan: `Progressieve scan`,
     sweepLine: `Sweeplijn`,
     colorStyle: `Kleurstijl`,
@@ -365,6 +386,9 @@ const translations = {
     openOnPageLoad: `Открывать при загрузке страницы`,
     hideExtraButtons: `Скрыть дополнительные кнопки`,
     showScanningStatus: `Показывать статус сканирования`,
+    holdChangeMarkers: `Маркеры удерживаемых пиков`,
+    holdChangeIncreases: `Рост (+)`,
+    holdChangeDecreases: `Спад (-)`,
     progressiveScan: `Прогрессивное сканирование`,
     sweepLine: `Линия развёртки`,
     colorStyle: `Цветовой стиль`,
@@ -409,6 +433,9 @@ const translations = {
     openOnPageLoad: `Otwórz przy ładowaniu strony`,
     hideExtraButtons: `Ukryj dodatkowe przyciski`,
     showScanningStatus: `Pokaż status skanowania`,
+    holdChangeMarkers: `Znaczniki przytrzymanych szczytów`,
+    holdChangeIncreases: `Wzrosty (+)`,
+    holdChangeDecreases: `Spadki (-)`,
     progressiveScan: `Skanowanie progresywne`,
     sweepLine: `Linia przemiatania`,
     colorStyle: `Styl kolorów`,
@@ -453,6 +480,9 @@ const translations = {
     openOnPageLoad: `Otevřít při načtení stránky`,
     hideExtraButtons: `Skrýt další tlačítka`,
     showScanningStatus: `Zobrazit stav skenování`,
+    holdChangeMarkers: `Značky udržených vrcholů`,
+    holdChangeIncreases: `Nárůsty (+)`,
+    holdChangeDecreases: `Poklesy (-)`,
     progressiveScan: `Progresivní skenování`,
     sweepLine: `Čára rozmítání`,
     colorStyle: `Styl barev`,
@@ -497,6 +527,9 @@ const translations = {
     openOnPageLoad: `Megnyitás oldalbetöltéskor`,
     hideExtraButtons: `Extra gombok elrejtése`,
     showScanningStatus: `Szkennelési állapot megjelenítése`,
+    holdChangeMarkers: `Csúcsváltozás-jelölők`,
+    holdChangeIncreases: `Növekedések (+)`,
+    holdChangeDecreases: `Csökkenések (-)`,
     progressiveScan: `Progresszív szkennelés`,
     sweepLine: `Pásztázó vonal`,
     colorStyle: `Színstílus`,
@@ -570,6 +603,7 @@ let prevCanvasHeight = canvasFullHeight;
 let xOffset = 30;
 let outlinePoints = []; // Outline data for localStorage
 let outlinePointsSavePermission = false;
+let holdReference = null; // Held peaks by frequency, for comparing later scans
 let fmButton = null;
 let customRanges = [];
 let sigArray = [];
@@ -864,6 +898,8 @@ localStorageItem.spectrumColorStyle = localStorage.getItem('enableSpectrumGraphC
 localStorageItem.sweepLineOverride = localStorage.getItem('enableSpectrumGraphSweepLineOverride') || null;
 localStorageItem.autoOpenOnLoad = localStorage.getItem('enableSpectrumGraphAutoOpenOnLoad') === 'true';
 localStorageItem.hideExtraButtons = localStorage.getItem('enableSpectrumGraphHideExtraButtons') === 'true';
+localStorageItem.holdChangeIncreases = localStorage.getItem('enableSpectrumGraphHoldChangeIncreases') !== 'false';
+localStorageItem.holdChangeDecreases = localStorage.getItem('enableSpectrumGraphHoldChangeDecreases') === 'true';
 
 /* ==================================================
                     ERROR HANDLING
@@ -1021,6 +1057,24 @@ function createSweepLineMenuItems() {
     }));
 }
 
+function createHoldChangeMarkersMenuItems() {
+    const options = [
+        { key: 'holdChangeIncreases', storageKey: 'enableSpectrumGraphHoldChangeIncreases' },
+        { key: 'holdChangeDecreases', storageKey: 'enableSpectrumGraphHoldChangeDecreases' }
+    ];
+
+    return options.map(opt => ({
+        label: getTranslatedText(opt.key),
+        checked: localStorageItem[opt.key],
+        keepOpen: true,
+        onClick: () => {
+            localStorageItem[opt.key] = !localStorageItem[opt.key];
+            localStorage.setItem(opt.storageKey, localStorageItem[opt.key].toString());
+            if (isGraphOpen) drawGraph();
+        }
+    }));
+}
+
 function createSettingsMenuItems() {
     const items = [];
 
@@ -1073,6 +1127,11 @@ function createSettingsMenuItems() {
             submenu: createSweepLineMenuItems
         });
     }
+
+    items.push({
+        label: getTranslatedText('holdChangeMarkers'),
+        submenu: createHoldChangeMarkersMenuItems
+    });
 
     items.push({
         label: getTranslatedText('colorStyle'),
@@ -4252,6 +4311,9 @@ function initializeCanvasInteractions() {
                 ? `, ${window.dbfToSUnitText(signalValue, freq)}`
                 : `, ${Math.round(signalValue.toFixed(2) - sigOffset).toFixed(0)} ${sigDesc}`;
             const originalSignalValueTooltip = Math.round(originalSignalValue.toFixed(2) - sigOffset).toFixed(0);
+            const held = holdReference ? holdReference.get(Number(closestPoint.freq).toFixed(3)) : undefined;
+            const holdChange = held === undefined ? 0 : Math.round(originalSignalValue - held);
+            const holdChangeText = holdChange === 0 ? '' : ` (${holdChange > 0 ? '+' : ''}${holdChange} dB)`;
 
             // Style HTML
             const tooltipCorrectionDebugLevel = 0; // 0, 1, or 2
@@ -4259,7 +4321,7 @@ function initializeCanvasInteractions() {
             tooltip.innerHTML = `
                 <span style="font-weight: 600;">${freqText}</span>
                 <span style="font-weight: 400;">
-                    ${tooltipCorrectionDebugLevel === 0 ? signalText :
+                    ${tooltipCorrectionDebugLevel === 0 ? signalText + holdChangeText :
                       tooltipCorrectionDebugLevel === 1 ? signalText + (Math.round(signalValue) - Math.round(originalSignalValue) > 1 ? " *" : "") :
                       tooltipCorrectionDebugLevel === 2 ? signalText + (Math.round(signalValue) - Math.round(originalSignalValue) > 1 ? ` (${parseInt(originalSignalValueTooltip)})` : "") :
                       signalText // fallback
@@ -4635,6 +4697,98 @@ function displayHighlightedFreqs() {
 /* ==================================================
                     DRAW GRAPH
    ================================================== */
+// Highest level within half the tightest channel spacing (100 kHz FM, 9 kHz AM), so a one-off dip isn't read as a change
+function highestLevelNear(levels, index) {
+    const freq = Number(sigArray[index].freq);
+    const tolerance = freq < 30 ? 0.0045 : 0.0505;
+    let level;
+    for (let j = index; j >= 0 && freq - Number(sigArray[j].freq) <= tolerance; j--) {
+        if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
+    }
+    for (let j = index + 1; j < sigArray.length && Number(sigArray[j].freq) - freq <= tolerance; j++) {
+        if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
+    }
+    return level;
+}
+
+// Marks frequencies that rose past or fell below the held peaks, once the scan has finished
+function drawHoldChangeMarkers(ctx, minFreq, maxFreq, minSig, xScale, yScale) {
+    if (!(localStorageItem.holdChangeIncreases || localStorageItem.holdChangeDecreases) || !holdReference || !hasCompletedScanData || isUpdating) return;
+
+    const sigs = sigArray.map(point => Number(point.sig));
+    const helds = sigArray.map(point => holdReference.get(Number(point.freq).toFixed(3)));
+    const floor = [...sigs].sort((a, b) => a - b)[Math.floor(sigs.length * 0.2)];
+
+    // Peaks in levels that stand clear of the other trace
+    const findChanges = (levels, otherLevels) => {
+        const found = [];
+        let run = [];
+        const endRun = () => {
+            if (run.length >= HOLD_CHANGE_MIN_POINTS) {
+                const peak = run.reduce((a, b) => (levels[b.index] > levels[a.index] ? b : a));
+                const i = peak.index;
+                // Station centres only, as the slopes swing with modulation
+                if (i > 0 && i < levels.length - 1 && levels[i] >= levels[i - 1] && levels[i] >= levels[i + 1]) found.push(peak);
+            }
+            run = [];
+        };
+
+        sigArray.forEach((point, index) => {
+            const freq = Number(point.freq);
+            const other = highestLevelNear(otherLevels, index);
+            const change = levels[index] - other;
+            // Stronger stations swing more between scans, so they need a bigger change
+            const requiredChange = HOLD_CHANGE_THRESHOLD_DB + HOLD_CHANGE_STRENGTH_FACTOR * Math.max(0, other - floor);
+            if (change >= requiredChange && freq >= minFreq && freq <= maxFreq) {
+                run.push({ index, freq, change });
+            } else {
+                endRun();
+            }
+        });
+        endRun();
+        return found;
+    };
+
+    const markers = [];
+    if (localStorageItem.holdChangeIncreases) {
+        markers.push(...findChanges(sigs, helds).map(m => ({ ...m, level: sigs[m.index], color: 'rgb(255, 215, 0)' })));
+    }
+    if (localStorageItem.holdChangeDecreases) {
+        markers.push(...findChanges(helds, sigs).map(m => ({ ...m, change: -m.change, level: helds[m.index], color: 'rgb(0, 191, 255)' })));
+    }
+
+    if (markers.length === 0) return;
+
+    ctx.save();
+    ctx.font = '10px Titillium Web, Helvetica, Calibri, Arial, Monospace, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+
+    for (const marker of markers) {
+        const x = Math.round(xOffset + (marker.freq - minFreq) * xScale);
+        const peakY = Math.round(ctx.canvas.height - (marker.level - minSig) * yScale) - 20;
+        const tipY = Math.max(peakY - 4, 22);
+        const exactHeld = helds[marker.index];
+        const change = Math.round(exactHeld === undefined ? marker.change : sigs[marker.index] - exactHeld);
+        const label = change > 0 ? `+${change}` : `${change}`;
+
+        ctx.fillStyle = marker.color;
+        ctx.beginPath();
+        ctx.moveTo(x, tipY);
+        ctx.lineTo(x - 4, tipY - 6);
+        ctx.lineTo(x + 4, tipY - 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.strokeText(label, x, tipY - 8);
+        ctx.fillText(label, x, tipY - 8);
+    }
+
+    ctx.restore();
+}
+
 function drawGraph() {
     // Guard here, a stale redraw from the previous scan can land after sigArray is cleared
     if (!sigArray || sigArray.length === 0) {
@@ -4688,6 +4842,7 @@ function drawGraph() {
     let savedOutline;
 
     if (!localStorageItem.enableHold) outlinePointsSavePermission = true;
+    holdReference = null;
 
     // Store outline data
     if (localStorageItem.enableHold) {
@@ -4733,6 +4888,8 @@ function drawGraph() {
             logInfo(`Saved graph outline is empty or invalid.`);
             return;
         }
+
+        holdReference = new Map(savedOutline.map(p => [Number(p.freq).toFixed(3), Number(p.sig)]));
 
         if (ADJUST_SCALE_TO_OUTLINE) {
             minSigOutline = Math.max(Math.min(...savedOutline.map(p => p.sig)) - dynamicPadding, -1);
@@ -5373,6 +5530,8 @@ function drawGraph() {
         // Restore to not affect the rest of the graph
         ctx.lineCap = 'butt';
         ctx.lineJoin = 'miter';
+
+        drawHoldChangeMarkers(ctx, minFreq, maxFreq, minSig, xScale, yScale);
     }
 
     const effectiveSweepLine = localStorageItem.sweepLineOverride || progressiveScanSweepLineClient;
