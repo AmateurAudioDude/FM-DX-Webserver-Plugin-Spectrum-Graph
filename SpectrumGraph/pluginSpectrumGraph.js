@@ -1,5 +1,5 @@
 /*
-    Spectrum Graph v1.5.1 by AAD
+    Spectrum Graph v1.6.0 by AAD
     https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph
 */
 
@@ -35,6 +35,7 @@ let CAL90000 = 0.0, CAL95500 = 0.0, CAL100500 = 0.0, CAL105500 = 0.0; // Signal 
 let SCAN_COVERAGE_OPACITY = 0.2;                // Scanner plugin 'defaultScannerMode' opacity value
 let HIDE_ROTATOR_CONTAINER = false;             // Setting for PST Rotator plugin
 let DEFAULT_LANGUAGE = 'en';                    // Default language (browser language setting overrides)
+let FOLLOW_BAND_CHANGES = 'off';                // On a band change: 'off', 'last' (show the band's last scan) or 'scan' (scan the band)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -44,9 +45,15 @@ const RIGHT_EDGE_SHIFT = 0.0;                                               // S
 const MARKER_TOLERANCE_PX = 3;                                              // Mouse position tolerance in pixels of marker selection
 const TOOLTIP_WRAP_CHECK_DELAY = 300;                                       // In milliseconds, must match or exceed core's own ~300ms tooltip creation delay
 const TOOLTIP_LINE_HEIGHT = 35;                                             // In px, height of a single-line tooltip
+const HOLD_CHANGE_THRESHOLD_DB = 4;                                         // Change in dB from the held peaks needed to mark a station at the noise floor
+const HOLD_CHANGE_STRENGTH_FACTOR = 0.05;                                   // Extra change needed per dB the station is above the noise floor
+const HOLD_CHANGE_MIN_POINTS = 1;                                           // Adjacent changed points needed, so single-point noise isn't marked
+const HOLD_CHANGE_FLOOR_GATE = true;                                        // Ignore changes near the noise floor, where scan-to-scan jitter is common
+const HOLD_CHANGE_FLOOR_GATE_DB = 10;                                       // dB above the noise floor a marked station must reach, when the gate is on
+const HOLD_CHANGE_FM_100KHZ_ONLY = false;                                   // FM above 74 MHz, only mark x.x0 MHz points, hides stations on 50 kHz offsets
 
 // const plugin update checker variables
-const pluginVersion = '1.5.1';
+const pluginVersion = '1.6.0';
 const pluginName = "Spectrum Graph";
 const pluginHomepageUrl = "https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph";
 const pluginUpdateUrl = "https://raw.githubusercontent.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph/refs/heads/main/SpectrumGraph/pluginSpectrumGraph.js";
@@ -101,6 +108,10 @@ const translations = {
     openOnPageLoad: `Open on Page Load`,
     hideExtraButtons: `Hide Extra Buttons`,
     showScanningStatus: `Show Scanning Status`,
+    bandwidthHighlight: `Bandwidth Highlight`,
+    holdChangeMarkers: `Hold Peaks Markers`,
+    holdChangeIncreases: `Increases (+)`,
+    holdChangeDecreases: `Decreases (-)`,
     progressiveScan: `Progressive Scan`,
     sweepLine: `Sweep Line`,
     colorStyle: `Colour Style`,
@@ -145,6 +156,10 @@ const translations = {
     openOnPageLoad: `Open on Page Load`,
     hideExtraButtons: `Hide Extra Buttons`,
     showScanningStatus: `Show Scanning Status`,
+    bandwidthHighlight: `Bandwidth Highlight`,
+    holdChangeMarkers: `Hold Peaks Markers`,
+    holdChangeIncreases: `Increases (+)`,
+    holdChangeDecreases: `Decreases (-)`,
     progressiveScan: `Progressive Scan`,
     sweepLine: `Sweep Line`,
     colorStyle: `Color Style`,
@@ -189,6 +204,10 @@ const translations = {
     openOnPageLoad: `Abrir al Cargar la Página`,
     hideExtraButtons: `Ocultar Botones Adicionales`,
     showScanningStatus: `Mostrar Estado de Escaneo`,
+    bandwidthHighlight: `Resaltar Ancho de Banda`,
+    holdChangeMarkers: `Marcadores de Picos Mantenidos`,
+    holdChangeIncreases: `Aumentos (+)`,
+    holdChangeDecreases: `Disminuciones (-)`,
     progressiveScan: `Escaneo Progresivo`,
     sweepLine: `Línea de Barrido`,
     colorStyle: `Estilo de Color`,
@@ -233,6 +252,10 @@ const translations = {
     openOnPageLoad: `Ouvrir au Chargement de la Page`,
     hideExtraButtons: `Masquer les Boutons Supplémentaires`,
     showScanningStatus: `Afficher l'État du Balayage`,
+    bandwidthHighlight: `Surligner la Bande Passante`,
+    holdChangeMarkers: `Marqueurs des Pics Maintenus`,
+    holdChangeIncreases: `Hausses (+)`,
+    holdChangeDecreases: `Baisses (-)`,
     progressiveScan: `Balayage Progressif`,
     sweepLine: `Ligne de Balayage`,
     colorStyle: `Style de Couleur`,
@@ -277,6 +300,10 @@ const translations = {
     openOnPageLoad: `Beim Laden der Seite Öffnen`,
     hideExtraButtons: `Zusätzliche Schaltflächen Ausblenden`,
     showScanningStatus: `Scan-Status Anzeigen`,
+    bandwidthHighlight: `Bandbreite Hervorheben`,
+    holdChangeMarkers: `Markierungen für Gehaltene Spitzen`,
+    holdChangeIncreases: `Anstiege (+)`,
+    holdChangeDecreases: `Rückgänge (-)`,
     progressiveScan: `Progressiver Scan`,
     sweepLine: `Sweep-Linie`,
     colorStyle: `Farbstil`,
@@ -321,6 +348,10 @@ const translations = {
     openOnPageLoad: `Openen bij laden van pagina`,
     hideExtraButtons: `Extra knoppen verbergen`,
     showScanningStatus: `Scanstatus weergeven`,
+    bandwidthHighlight: `Bandbreedte markeren`,
+    holdChangeMarkers: `Markeringen voor vastgehouden pieken`,
+    holdChangeIncreases: `Stijgingen (+)`,
+    holdChangeDecreases: `Dalingen (-)`,
     progressiveScan: `Progressieve scan`,
     sweepLine: `Sweeplijn`,
     colorStyle: `Kleurstijl`,
@@ -365,6 +396,10 @@ const translations = {
     openOnPageLoad: `Открывать при загрузке страницы`,
     hideExtraButtons: `Скрыть дополнительные кнопки`,
     showScanningStatus: `Показывать статус сканирования`,
+    bandwidthHighlight: `Подсветка полосы пропускания`,
+    holdChangeMarkers: `Маркеры удерживаемых пиков`,
+    holdChangeIncreases: `Рост (+)`,
+    holdChangeDecreases: `Спад (-)`,
     progressiveScan: `Прогрессивное сканирование`,
     sweepLine: `Линия развёртки`,
     colorStyle: `Цветовой стиль`,
@@ -409,6 +444,10 @@ const translations = {
     openOnPageLoad: `Otwórz przy ładowaniu strony`,
     hideExtraButtons: `Ukryj dodatkowe przyciski`,
     showScanningStatus: `Pokaż status skanowania`,
+    bandwidthHighlight: `Podświetlenie szerokości pasma`,
+    holdChangeMarkers: `Znaczniki przytrzymanych szczytów`,
+    holdChangeIncreases: `Wzrosty (+)`,
+    holdChangeDecreases: `Spadki (-)`,
     progressiveScan: `Skanowanie progresywne`,
     sweepLine: `Linia przemiatania`,
     colorStyle: `Styl kolorów`,
@@ -453,6 +492,10 @@ const translations = {
     openOnPageLoad: `Otevřít při načtení stránky`,
     hideExtraButtons: `Skrýt další tlačítka`,
     showScanningStatus: `Zobrazit stav skenování`,
+    bandwidthHighlight: `Zvýraznění šířky pásma`,
+    holdChangeMarkers: `Značky udržených vrcholů`,
+    holdChangeIncreases: `Nárůsty (+)`,
+    holdChangeDecreases: `Poklesy (-)`,
     progressiveScan: `Progresivní skenování`,
     sweepLine: `Čára rozmítání`,
     colorStyle: `Styl barev`,
@@ -497,6 +540,10 @@ const translations = {
     openOnPageLoad: `Megnyitás oldalbetöltéskor`,
     hideExtraButtons: `Extra gombok elrejtése`,
     showScanningStatus: `Szkennelési állapot megjelenítése`,
+    bandwidthHighlight: `Sávszélesség kiemelése`,
+    holdChangeMarkers: `Csúcsváltozás-jelölők`,
+    holdChangeIncreases: `Növekedések (+)`,
+    holdChangeDecreases: `Csökkenések (-)`,
     progressiveScan: `Progresszív szkennelés`,
     sweepLine: `Pásztázó vonal`,
     colorStyle: `Színstílus`,
@@ -570,6 +617,7 @@ let prevCanvasHeight = canvasFullHeight;
 let xOffset = 30;
 let outlinePoints = []; // Outline data for localStorage
 let outlinePointsSavePermission = false;
+let holdReference = null; // Held peaks by frequency, for comparing later scans
 let fmButton = null;
 let customRanges = [];
 let sigArray = [];
@@ -601,6 +649,7 @@ let currentLanguage = DEFAULT_LANGUAGE || 'en';
 let tuningEnabled = true;           // Affects all clients
 let tuningEnabledLocally = true;    // Affects local client
 let fmLowerLimitClient = 86; // Updated by data.fmLowerLimit
+let definedBandsClient = []; // Updated by the server config
 
 // Spectrum Graph options set in the 'Enhanced Tuning' admin panel (all off without it)
 function getEnhancedTuningOptions() {
@@ -610,12 +659,24 @@ function getEnhancedTuningOptions() {
     return options || { bandwidthHighlight: false, followBand: 'off' };
 }
 
+// The user's own choice, else the 'Enhanced Tuning' admin default
+function isBandwidthHighlightOn() {
+    if (localStorageItem.bandwidthHighlight !== null) return localStorageItem.bandwidthHighlight === 'true';
+    return getEnhancedTuningOptions().bandwidthHighlight;
+}
+
+// 'Enhanced Tuning' mode unless off, else this plugin's own
+function getFollowBandMode() {
+    const mode = getEnhancedTuningOptions().followBand;
+    return mode !== 'off' ? mode : FOLLOW_BAND_CHANGES;
+}
+
 // Half the selected bandwidth in MHz for the current frequency highlight.
 // Reads the bandwidth dropdown ('3 kHz', '56 kHz', ...); 'Auto' or a value that
-// doesn't fit the band falls back to the previous fixed widths (±3 kHz AM, ±100 kHz FM).
+// doesn't fit the band falls back to the previous fixed widths (+/-3 kHz AM, +/-100 kHz FM).
 function getHighlightHalfWidthMHz(freq) {
     const isAm = freq < 30.0;
-    if (!getEnhancedTuningOptions().bandwidthHighlight) return isAm ? 0.003 : 0.1;
+    if (!isBandwidthHighlightOn()) return isAm ? 0.003 : 0.1;
     const bwInput = document.querySelector('#data-bw input') || document.querySelector('.data-bw input');
     const bwText = (bwInput && bwInput.value) || (document.querySelector('#data-bw .selected') || {}).textContent || '';
     const match = bwText.match(/([\d.]+)\s*kHz/i);
@@ -864,6 +925,9 @@ localStorageItem.spectrumColorStyle = localStorage.getItem('enableSpectrumGraphC
 localStorageItem.sweepLineOverride = localStorage.getItem('enableSpectrumGraphSweepLineOverride') || null;
 localStorageItem.autoOpenOnLoad = localStorage.getItem('enableSpectrumGraphAutoOpenOnLoad') === 'true';
 localStorageItem.hideExtraButtons = localStorage.getItem('enableSpectrumGraphHideExtraButtons') === 'true';
+localStorageItem.holdChangeIncreases = localStorage.getItem('enableSpectrumGraphHoldChangeIncreases') !== 'false';
+localStorageItem.holdChangeDecreases = localStorage.getItem('enableSpectrumGraphHoldChangeDecreases') === 'true';
+localStorageItem.bandwidthHighlight = localStorage.getItem('enableSpectrumGraphBandwidthHighlight');
 
 /* ==================================================
                     ERROR HANDLING
@@ -1021,6 +1085,24 @@ function createSweepLineMenuItems() {
     }));
 }
 
+function createHoldChangeMarkersMenuItems() {
+    const options = [
+        { key: 'holdChangeIncreases', storageKey: 'enableSpectrumGraphHoldChangeIncreases' },
+        { key: 'holdChangeDecreases', storageKey: 'enableSpectrumGraphHoldChangeDecreases' }
+    ];
+
+    return options.map(opt => ({
+        label: getTranslatedText(opt.key),
+        checked: localStorageItem[opt.key],
+        keepOpen: true,
+        onClick: () => {
+            localStorageItem[opt.key] = !localStorageItem[opt.key];
+            localStorage.setItem(opt.storageKey, localStorageItem[opt.key].toString());
+            if (isGraphOpen) drawGraph();
+        }
+    }));
+}
+
 function createSettingsMenuItems() {
     const items = [];
 
@@ -1056,6 +1138,17 @@ function createSettingsMenuItems() {
         }
     });
 
+    items.push({
+        label: getTranslatedText('bandwidthHighlight'),
+        checked: isBandwidthHighlightOn(),
+        keepOpen: true,
+        onClick: () => {
+            localStorageItem.bandwidthHighlight = (!isBandwidthHighlightOn()).toString();
+            localStorage.setItem('enableSpectrumGraphBandwidthHighlight', localStorageItem.bandwidthHighlight);
+            if (isGraphOpen) drawGraph();
+        }
+    });
+
     if (progressiveScanEnabledClient && progressiveScanAvailableServer) {
         items.push({
             label: getTranslatedText('progressiveScan'),
@@ -1073,6 +1166,11 @@ function createSettingsMenuItems() {
             submenu: createSweepLineMenuItems
         });
     }
+
+    items.push({
+        label: getTranslatedText('holdChangeMarkers'),
+        submenu: createHoldChangeMarkersMenuItems
+    });
 
     items.push({
         label: getTranslatedText('colorStyle'),
@@ -1138,7 +1236,6 @@ function createLanguageContextMenu(x, y) {
     function renderMenu(itemsBuilder, level, px, py, parentRow) {
         closeFrom(level);
 
-        const items = itemsBuilder();
         const menu = $('<div class="language-context-menu bg-color-4"></div>');
 
         menu.hide();
@@ -1178,68 +1275,78 @@ function createLanguageContextMenu(x, y) {
         openMenus[level] = entry;
         openMenus.length = level + 1;
 
-        items.forEach(item => {
-            const hasSubmenu = typeof item.submenu === 'function';
-            const row = $('<div></div>').text(item.label);
+        fillRows();
 
-            row.css({
-                padding: '6px 12px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px',
-                userSelect: 'none'
-            });
+        function fillRows(hoveredIndex) {
+            clearTimeout(entry.timer);
+            closeFrom(level + 1);
+            menu.empty();
 
-            if (item.checked) {
-                row.addClass('active-language').append('<span>\u2713</span>');
-            } else if (hasSubmenu) {
-                row.append('<span>\u25b8</span>');
-            } else if (item.value !== undefined) {
-                row.append($('<span></span>').text(item.value).css({ opacity: 0.6, fontSize: '12px' }));
-                row.css('cursor', 'default');
-            }
+            itemsBuilder().forEach((item, index) => {
+                const hasSubmenu = typeof item.submenu === 'function';
+                const row = $('<div></div>').text(item.label);
 
-            row.hover(
-                function () {
-                    $(this).addClass('bg-color-2');
-                    clearTimeout(entry.timer);
-                    if (hasSubmenu) {
-                        entry.timer = setTimeout(() => {
-                            renderMenu(item.submenu, level + 1, null, null, row[0]);
-                        }, 150);
-                    } else {
-                        closeFrom(level + 1);
+                row.css({
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '16px',
+                    userSelect: 'none'
+                });
+
+                if (item.checked) {
+                    row.addClass('active-language').append('<span>\u2713</span>');
+                } else if (hasSubmenu) {
+                    row.append('<span>\u25b8</span>');
+                } else if (item.value !== undefined) {
+                    row.append($('<span></span>').text(item.value).css({ opacity: 0.6, fontSize: '12px' }));
+                    row.css('cursor', 'default');
+                }
+
+                if (index === hoveredIndex) row.addClass('bg-color-2');
+
+                row.hover(
+                    function () {
+                        $(this).addClass('bg-color-2');
+                        clearTimeout(entry.timer);
+                        if (hasSubmenu) {
+                            entry.timer = setTimeout(() => {
+                                renderMenu(item.submenu, level + 1, null, null, row[0]);
+                            }, 150);
+                        } else {
+                            closeFrom(level + 1);
+                        }
+                    },
+                    function () {
+                        $(this).removeClass('bg-color-2');
+                        if (hasSubmenu) clearTimeout(entry.timer);
                     }
-                },
-                function () {
-                    $(this).removeClass('bg-color-2');
-                    if (hasSubmenu) clearTimeout(entry.timer);
-                }
-            );
+                );
 
-            // Also opens submenus directly, since touch doesn't reliably trigger the hover above
-            row.on('mouseup', function (e) {
-                if (e.which !== 1) return;
+                // Also opens submenus directly, since touch doesn't reliably trigger the hover above
+                row.on('mouseup', function (e) {
+                    if (e.which !== 1) return;
 
-                if (hasSubmenu) {
-                    clearTimeout(entry.timer);
-                    renderMenu(item.submenu, level + 1, null, null, row[0]);
-                    return;
-                }
+                    if (hasSubmenu) {
+                        clearTimeout(entry.timer);
+                        renderMenu(item.submenu, level + 1, null, null, row[0]);
+                        return;
+                    }
 
-                item.onClick?.();
+                    item.onClick?.();
 
-                if (item.keepOpen) {
-                    renderMenu(itemsBuilder, level, px, py, parentRow); // Refresh checkmark, stay open
-                } else {
-                    closeAll();
-                }
+                    if (item.keepOpen) {
+                        fillRows(index); // Refresh checkmarks in the open menu, without re-creating it
+                    } else {
+                        closeAll();
+                    }
+                });
+
+                menu.append(row);
             });
-
-            menu.append(row);
-        });
+        }
     }
 
     renderMenu(createRootMenuItems, 0, x, y, null);
@@ -2288,6 +2395,7 @@ function applyExtraButtonsVisibility() {
             const btn = document.getElementById(id);
             if (btn) {
                 btn.style.transition = 'none';
+                btn.style.opacity = '0';
                 btn.style.transform = 'scale(1)';
                 btn.style.display = '';
             }
@@ -3154,6 +3262,8 @@ function applyServerSettings(c) {
     CAL105500 = num(c.cal105500, CAL105500);
     SCAN_COVERAGE_OPACITY = num(c.scanCoverageOpacity, SCAN_COVERAGE_OPACITY);
     DEFAULT_LANGUAGE = typeof c.defaultLanguage === 'string' && c.defaultLanguage ? c.defaultLanguage : DEFAULT_LANGUAGE;
+    FOLLOW_BAND_CHANGES = ['off', 'last', 'scan'].includes(c.followBandChanges) ? c.followBandChanges : FOLLOW_BAND_CHANGES;
+    if (Array.isArray(c.definedBands)) definedBandsClient = c.definedBands;
 
     // Re-apply the values already consumed by the time the config arrives
     ScannerLimiterOpacity = SCAN_COVERAGE_OPACITY;
@@ -3982,6 +4092,7 @@ function observeFrequency() {
                 if (mutation.type === 'childList') {
                     const dataFrequencyValue = dataFrequencyElement.textContent;
                     if (isGraphOpen) setTimeout(drawGraph, drawGraphDelay);
+                    checkSpectrumGraphBandChange();
                 }
             }
         });
@@ -4012,7 +4123,7 @@ function observeBandwidth() {
         const isFirst = lastBw === null;
         lastBw = bw;
         // The webserver throttles its panel updates (75 ms), so redraw once the dropdown has changed
-        if (!isFirst && isGraphOpen && getEnhancedTuningOptions().bandwidthHighlight) setTimeout(drawGraph, 150);
+        if (!isFirst && isGraphOpen && isBandwidthHighlightOn()) setTimeout(drawGraph, 150);
     };
 
     const attach = () => {
@@ -4029,23 +4140,47 @@ function observeBandwidth() {
 
 observeBandwidth();
 
+// 'Enhanced Tuning' loads its admin settings after this plugin, so redraw once they arrive
+['enhanced-tuning:ready', 'enhanced-tuning:config'].forEach(name => {
+    window.addEventListener(name, () => { if (isGraphOpen) setTimeout(drawGraph, drawGraphDelay); });
+});
+
 /* ==================================================
-          FOLLOW BAND CHANGES ('Enhanced Tuning')
+                  FOLLOW BAND CHANGES
    ================================================== */
 
-// Enhanced Tuning announces 'enhanced-tuning:band-change' when the tuned frequency moves into
-// another band. Depending on its 'Follow Band Changes' option the graph then shows the last
-// scan of that band (kept per band and antenna in this browser) or scans the band.
+// When the tuned frequency moves into another band, the graph shows the last scan of that band
+// (kept per band and antenna in this browser) or scans the band, depending on getFollowBandMode().
+// With 'Enhanced Tuning' installed its bands and 'enhanced-tuning:band-change' event are used,
+// else this plugin's defined bands, so a band change is never acted on twice.
 const BAND_SCAN_STORAGE_KEY = 'spectrumGraphBandScans';
 let followBandTimer = null;
+let lastSpectrumGraphBandKey = null;
+
+function hasEnhancedTuningBands() {
+    const enhancedTuning = window.EnhancedTuning;
+    return !!enhancedTuning && typeof enhancedTuning.getBands === 'function';
+}
 
 // Narrowest Enhanced Tuning band containing the frequency, so 31m wins over SW
 function findEnhancedTuningBand(freqMHz) {
-    const enhancedTuning = window.EnhancedTuning;
-    if (!enhancedTuning || typeof enhancedTuning.getBands !== 'function') return null;
-    return enhancedTuning.getBands()
+    if (!hasEnhancedTuningBands()) return null;
+    return window.EnhancedTuning.getBands()
         .filter(band => freqMHz >= band.start && freqMHz <= band.end)
         .sort((a, b) => (a.end - a.start) - (b.end - b.start))[0] || null;
+}
+
+// Same band choice as the server's scan, with separate keys from 'Enhanced Tuning' bands
+function findSpectrumGraphBand(freqMHz) {
+    const freqKHz = Math.round(freqMHz * 1000);
+    const band = definedBandsClient.find(b => freqKHz >= b.start && freqKHz <= b.end);
+    if (band) return { key: `SG:${band.name}` };
+    if (freqMHz >= 64) return { key: freqMHz >= fmLowerLimitClient ? 'SG#FM' : 'SG#BelowFM' };
+    return null;
+}
+
+function findBand(freqMHz) {
+    return hasEnhancedTuningBands() ? findEnhancedTuningBand(freqMHz) : findSpectrumGraphBand(freqMHz);
 }
 
 function readBandScans() {
@@ -4053,9 +4188,9 @@ function readBandScans() {
 }
 
 function rememberBandScan(scan) {
-    if (getEnhancedTuningOptions().followBand !== 'last' || !Array.isArray(scan) || scan.length < 2) return;
+    if (getFollowBandMode() !== 'last' || !Array.isArray(scan) || scan.length < 2) return;
     const midFreq = (Number(scan[0].freq) + Number(scan[scan.length - 1].freq)) / 2;
-    const band = findEnhancedTuningBand(midFreq);
+    const band = findBand(midFreq);
     if (!band) return;
     const scans = readBandScans();
     scans[`${band.key}_${currentAntenna}`] = { time: Date.now(), value: scan };
@@ -4072,16 +4207,15 @@ function requestBandScan() {
     wsSendSocket.send(JSON.stringify({ type: 'spectrum-graph', value: { status: 'scan' } }));
 }
 
-window.addEventListener('enhanced-tuning:band-change', (event) => {
-    const band = event.detail || {};
-    const mode = getEnhancedTuningOptions().followBand;
-    if (band.initial || mode === 'off' || !band.key || !isGraphOpen) return;
+function followBandChange(bandKey) {
+    const mode = getFollowBandMode();
+    if (mode === 'off' || !bandKey || !isGraphOpen) return;
 
     // Quick band clicks only act on the last one; the tuner is already on the new band
     clearTimeout(followBandTimer);
     followBandTimer = setTimeout(() => {
         if (mode === 'last') {
-            const stored = readBandScans()[`${band.key}_${currentAntenna}`];
+            const stored = readBandScans()[`${bandKey}_${currentAntenna}`];
             if (stored && Array.isArray(stored.value) && stored.value.length > 1) {
                 applyFinalSigArray(stored.value);
                 return;
@@ -4089,7 +4223,22 @@ window.addEventListener('enhanced-tuning:band-change', (event) => {
         }
         requestBandScan(); // 'scan', or 'last' with nothing stored yet
     }, 700);
+}
+
+window.addEventListener('enhanced-tuning:band-change', (event) => {
+    const band = event.detail || {};
+    if (!band.initial) followBandChange(band.key);
 });
+
+// Called on every frequency change, the first band found only sets the baseline
+function checkSpectrumGraphBandChange() {
+    if (hasEnhancedTuningBands()) return;
+    const band = findSpectrumGraphBand(parseFloat(dataFrequencyElement.textContent));
+    if (!band || band.key === lastSpectrumGraphBandKey) return;
+    const isInitial = lastSpectrumGraphBandKey === null;
+    lastSpectrumGraphBandKey = band.key;
+    if (!isInitial) followBandChange(band.key);
+}
 
 /* ==================================================
                     CANVAS INTERACTIONS
@@ -4252,6 +4401,9 @@ function initializeCanvasInteractions() {
                 ? `, ${window.dbfToSUnitText(signalValue, freq)}`
                 : `, ${Math.round(signalValue.toFixed(2) - sigOffset).toFixed(0)} ${sigDesc}`;
             const originalSignalValueTooltip = Math.round(originalSignalValue.toFixed(2) - sigOffset).toFixed(0);
+            const held = holdReference ? holdReference.get(Number(closestPoint.freq).toFixed(3)) : undefined;
+            const holdChange = held === undefined ? 0 : Math.round(originalSignalValue - held);
+            const holdChangeText = holdChange === 0 ? '' : ` (${holdChange > 0 ? '+' : ''}${holdChange} dB)`;
 
             // Style HTML
             const tooltipCorrectionDebugLevel = 0; // 0, 1, or 2
@@ -4259,7 +4411,7 @@ function initializeCanvasInteractions() {
             tooltip.innerHTML = `
                 <span style="font-weight: 600;">${freqText}</span>
                 <span style="font-weight: 400;">
-                    ${tooltipCorrectionDebugLevel === 0 ? signalText :
+                    ${tooltipCorrectionDebugLevel === 0 ? signalText + holdChangeText :
                       tooltipCorrectionDebugLevel === 1 ? signalText + (Math.round(signalValue) - Math.round(originalSignalValue) > 1 ? " *" : "") :
                       tooltipCorrectionDebugLevel === 2 ? signalText + (Math.round(signalValue) - Math.round(originalSignalValue) > 1 ? ` (${parseInt(originalSignalValueTooltip)})` : "") :
                       signalText // fallback
@@ -4635,6 +4787,101 @@ function displayHighlightedFreqs() {
 /* ==================================================
                     DRAW GRAPH
    ================================================== */
+// Highest level within half the tightest channel spacing (100 kHz FM, 9 kHz AM), so a one-off dip isn't read as a change
+function highestLevelNear(levels, index) {
+    const freq = Number(sigArray[index].freq);
+    const tolerance = freq < 30 ? 0.0045 : 0.0505;
+    let level;
+    for (let j = index; j >= 0 && freq - Number(sigArray[j].freq) <= tolerance; j--) {
+        if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
+    }
+    for (let j = index + 1; j < sigArray.length && Number(sigArray[j].freq) - freq <= tolerance; j++) {
+        if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
+    }
+    return level;
+}
+
+// Marks frequencies that rose past or fell below the held peaks, once the scan has finished
+function drawHoldChangeMarkers(ctx, minFreq, maxFreq, minSig, xScale, yScale) {
+    if (!(localStorageItem.holdChangeIncreases || localStorageItem.holdChangeDecreases) || !holdReference || !hasCompletedScanData || isUpdating) return;
+
+    const sigs = sigArray.map(point => Number(point.sig));
+    const helds = sigArray.map(point => holdReference.get(Number(point.freq).toFixed(3)));
+    const floor = [...sigs].sort((a, b) => a - b)[Math.floor(sigs.length * 0.2)];
+
+    // Peaks in levels that stand clear of the other trace
+    const findChanges = (levels, otherLevels) => {
+        const found = [];
+        let run = [];
+        const endRun = () => {
+            if (run.length >= HOLD_CHANGE_MIN_POINTS) {
+                const peak = run.reduce((a, b) => (levels[b.index] > levels[a.index] ? b : a));
+                const i = peak.index;
+                // Station centres only, as the slopes swing with modulation
+                const isCentre = i > 0 && i < levels.length - 1 && levels[i] >= levels[i - 1] && levels[i] >= levels[i + 1];
+                const aboveFloor = !HOLD_CHANGE_FLOOR_GATE || levels[i] - floor >= HOLD_CHANGE_FLOOR_GATE_DB;
+                const onFmChannel = !HOLD_CHANGE_FM_100KHZ_ONLY || peak.freq < 74 || Math.round(peak.freq * 100) % 10 === 0;
+                if (isCentre && aboveFloor && onFmChannel) found.push(peak);
+            }
+            run = [];
+        };
+
+        sigArray.forEach((point, index) => {
+            const freq = Number(point.freq);
+            const other = highestLevelNear(otherLevels, index);
+            const change = levels[index] - other;
+            // Stronger stations swing more between scans, so they need a bigger change
+            const requiredChange = HOLD_CHANGE_THRESHOLD_DB + HOLD_CHANGE_STRENGTH_FACTOR * Math.max(0, other - floor);
+            if (change >= requiredChange && freq >= minFreq && freq <= maxFreq) {
+                run.push({ index, freq, change });
+            } else {
+                endRun();
+            }
+        });
+        endRun();
+        return found;
+    };
+
+    const markers = [];
+    if (localStorageItem.holdChangeIncreases) {
+        markers.push(...findChanges(sigs, helds).map(m => ({ ...m, level: sigs[m.index], color: 'rgb(255, 215, 0)' })));
+    }
+    if (localStorageItem.holdChangeDecreases) {
+        markers.push(...findChanges(helds, sigs).map(m => ({ ...m, change: -m.change, level: helds[m.index], color: 'rgb(0, 191, 255)' })));
+    }
+
+    if (markers.length === 0) return;
+
+    ctx.save();
+    ctx.font = '10px Titillium Web, Helvetica, Calibri, Arial, Monospace, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+
+    for (const marker of markers) {
+        const x = Math.round(xOffset + (marker.freq - minFreq) * xScale);
+        const peakY = Math.round(ctx.canvas.height - (marker.level - minSig) * yScale) - 20;
+        const tipY = Math.max(peakY - 4, 22);
+        const exactHeld = helds[marker.index];
+        const change = Math.round(exactHeld === undefined ? marker.change : sigs[marker.index] - exactHeld);
+        const label = change > 0 ? `+${change}` : `${change}`;
+
+        ctx.fillStyle = marker.color;
+        ctx.beginPath();
+        ctx.moveTo(x, tipY);
+        ctx.lineTo(x - 4, tipY - 6);
+        ctx.lineTo(x + 4, tipY - 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.strokeText(label, x, tipY - 8);
+        ctx.fillText(label, x, tipY - 8);
+    }
+
+    ctx.restore();
+}
+
 function drawGraph() {
     // Guard here, a stale redraw from the previous scan can land after sigArray is cleared
     if (!sigArray || sigArray.length === 0) {
@@ -4688,6 +4935,7 @@ function drawGraph() {
     let savedOutline;
 
     if (!localStorageItem.enableHold) outlinePointsSavePermission = true;
+    holdReference = null;
 
     // Store outline data
     if (localStorageItem.enableHold) {
@@ -4733,6 +4981,8 @@ function drawGraph() {
             logInfo(`Saved graph outline is empty or invalid.`);
             return;
         }
+
+        holdReference = new Map(savedOutline.map(p => [Number(p.freq).toFixed(3), Number(p.sig)]));
 
         if (ADJUST_SCALE_TO_OUTLINE) {
             minSigOutline = Math.max(Math.min(...savedOutline.map(p => p.sig)) - dynamicPadding, -1);
@@ -5373,6 +5623,8 @@ function drawGraph() {
         // Restore to not affect the rest of the graph
         ctx.lineCap = 'butt';
         ctx.lineJoin = 'miter';
+
+        drawHoldChangeMarkers(ctx, minFreq, maxFreq, minSig, xScale, yScale);
     }
 
     const effectiveSweepLine = localStorageItem.sweepLineOverride || progressiveScanSweepLineClient;

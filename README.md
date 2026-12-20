@@ -25,6 +25,19 @@ Installed on hundreds of FM-DX Webservers worldwide.
 >
 > Wanting to set up a **Si4732 ATS Mini Pocket Receiver**? See the [**Si4732 ATS Mini Radio Receiver wiki**](https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph/wiki/Si4732-ATS-Mini-Radio-Receiver)
 
+v1.6.0
+------
+* Added Hold Peaks markers to show signal changes
+* Added Increases/Decreases options in the Settings menu
+* Added Tooltip to show dB change from held peaks
+* Fixed accidental taps near the graph buttons retuning
+* Fixed graph getting stuck after connecting mid-scan
+* Fixed settings menu flickering when toggling options
+* Tuned-frequency highlight can match bandwidth (credit to ODX)
+* Band switches can update the graph (credit to ODX)
+* Scans follow the live server tuning limits (credit to ODX)
+* Improved 'Enhanced Tuning' plugin integration
+
 v1.5.1
 ------
 * Added XDR filter widths

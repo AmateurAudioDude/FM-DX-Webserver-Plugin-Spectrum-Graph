@@ -1,5 +1,5 @@
 /*
-    Spectrum Graph v1.5.1 by AAD
+    Spectrum Graph v1.6.0 by AAD
     https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph
 
     //// Server-side code ////
@@ -7,7 +7,7 @@
 
 'use strict';
 
-const pluginVersion = '1.5.1';
+const pluginVersion = '1.6.0';
 
 const AUTO_RESTART_ON_CONNECTION_ERROR = true;
 const FORCE_FALLBACK = false;
@@ -265,7 +265,7 @@ const checkStrictAdmin = (req, res, next) => {
 function customRouter() {
     endpointsRouter.get('/spectrum-graph-plugin/api/config', (req, res) => {
         const isAdmin = (req.session && req.session.isAdminAuthenticated) || false;
-        const response = { isAdmin, config: { fmLowerLimit, progressiveScanEnabled, progressiveScanSweepLine, ...clientSettings } };
+        const response = { isAdmin, config: { fmLowerLimit, progressiveScanEnabled, progressiveScanSweepLine, definedBands, ...clientSettings } };
         if (isAdmin) {
             response.config = {
                 ...clientSettings,
@@ -374,7 +374,9 @@ function customRouter() {
                 ? `<label class="toggle"><input type="checkbox" id="${s.key}" ${cfg[s.key] ? 'checked' : ''}><span class="toggle-track"></span></label>`
                 : s.type === 'number'
                     ? `<input type="number" id="${s.key}" value="${cfg[s.key]}" min="${s.min}" max="${s.max}" step="${s.step}">`
-                    : `<input type="text" id="${s.key}" value="${String(cfg[s.key]).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
+                    : s.type === 'select'
+                        ? `<select id="${s.key}">${s.options.map(o => `<option value="${o.value}"${cfg[s.key] === o.value ? ' selected' : ''}>${o.label}</option>`).join('')}</select>`
+                        : `<input type="text" id="${s.key}" value="${String(cfg[s.key]).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
             return `            <div class="field-row">
                 <div><div class="field-label">${s.label}</div><div class="field-hint">${s.hint}</div></div>
                 <div class="field-control">${control}</div>
@@ -1067,6 +1069,9 @@ const CLIENT_SETTINGS = [
       label: 'Round Off Decimal Markers', hint: 'Round frequency markers to the nearest integer. Only applies to scan spans wider than 10 MHz.' },
     { key: 'snapMarkersToRoundValues', type: 'boolean', def: true, section: 'interface',
       label: 'Snap Markers to Round Values', hint: 'Place markers on round values, else align them to the start of ranges below the FM band.' },
+    { key: 'followBandChanges', type: 'select', def: 'off', section: 'interface',
+      options: [{ value: 'off', label: 'Off' }, { value: 'last', label: 'Show Last Scan' }, { value: 'scan', label: 'Scan Band' }],
+      label: 'Follow Band Changes', hint: "When the frequency moves into another band, show that band's last scan saved in the browser, or scan the band. Scan Band starts a scan on every band change. Uses the 'Enhanced Tuning' plugin's bands when installed, its own setting applies unless set to Off." },
     { key: 'hideRotatorContainer', type: 'boolean', def: false, section: 'interface',
       label: 'Hide Rotator Container', hint: 'Hides the PST Rotator plugin container while the graph is open.' },
     { key: 'backgroundBlurPixels', type: 'number', def: 5, min: 0, max: 50, step: 1, section: 'interface',
@@ -1104,6 +1109,7 @@ function coerceClientSetting(s, value) {
         const n = Number(value);
         return (value === '' || value === null || !Number.isFinite(n)) ? s.def : Math.min(s.max, Math.max(s.min, n));
     }
+    if (s.type === 'select') return s.options.some(o => o.value === value) ? value : s.def;
     return (typeof value === 'string' && value.trim() !== '') ? value.trim().slice(0, 16) : s.def;
 }
 
