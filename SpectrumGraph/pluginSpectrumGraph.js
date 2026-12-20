@@ -4455,7 +4455,7 @@ function initializeCanvasInteractions() {
             }
 
             tooltip.style.left = `${tooltipX}px`;
-            tooltip.style.top = `${(tooltipY - 30) - (drawAboveCanvasOverridePosition ? canvasFullHeight : 0)}px`;
+            tooltip.style.top = `${Math.max(1, tooltipY - 30) - (drawAboveCanvasOverridePosition ? canvasFullHeight : 0)}px`;
             tooltip.style.visibility = 'visible';
         }
     }
