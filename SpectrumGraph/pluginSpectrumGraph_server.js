@@ -210,6 +210,7 @@ if (deviceConfig === 'tef') {
 const hasFilterTable = isDeviceCompatible || deviceConfig === 'si47xx';
 
 const hfUpperLimit = deviceConfig === 'si47xx' ? 30 : 27; // MHz
+const hfExtendedLimitScaled = deviceConfig === 'si47xx' || deviceConfig === 'xdr' ? 30000 : 32760; // kHz, for a tuner already above hfUpperLimit
 
 // Normalise IP address
 function normalizeIp(ip) {
@@ -2242,7 +2243,7 @@ function isHfScanCommand(command) {
         const range = formattedCustomRanges[command === 'scan-1' ? 0 : 1];
         return !!range && range.low < 30;
     }
-    return command === 'scan' && currentFrequency < 30;
+    return command === 'scan' && currentFrequency < 64;
 }
 
 function warnUnsupportedStep(lowerScaled, step) {
@@ -2360,8 +2361,9 @@ async function startScan(command) {
         activeStepSize = foundBand.step;
         activeBandwidth = foundBand.bw;
     } else if (currentFrequencyScaled < 64000) {
+        const hfLimitScaled = currentFrequency > hfUpperLimit ? hfExtendedLimitScaled : hfUpperLimit * SCALE;
         tuningLowerLimitScan = Math.max(144, currentFrequencyScaled - 500);
-        tuningUpperLimitScan = Math.min(hfUpperLimit * SCALE, currentFrequencyScaled + 500);
+        tuningUpperLimitScan = Math.min(hfLimitScaled, currentFrequencyScaled + 500);
         activeStepSize = 3;
         activeBandwidth = 3;
     } else if (currentFrequencyScaled > 108000 && isDeviceCompatible && isModule) {
@@ -2427,13 +2429,17 @@ async function startScan(command) {
             isScanHalted(true);
             logWarn(`${pluginName}: Scanning below ${fmLowerLimit} MHz is disabled.`);
             return;
+        } else if (tuningLowerLimitScan > tuningUpperLimitScan) {
+            isScanHalted(true);
+            logWarn(`${pluginName}: ${currentFrequency} MHz is outside the range the tuner can scan.`);
+            return;
         } else {
             warnUnsupportedStep(tuningLowerLimitScan, activeStepSize);
             sendCommandToClient(`Sa${tuningLowerLimitScan}`);
             sendCommandToClient(`Sb${tuningUpperLimitScan}`);
             sendCommandToClient(`Sc${activeStepSize}`);
             
-            const BWradio = sendBandwidthCommand(activeBandwidth, tuningLowerLimitScan < 30000 || tuningLowerLimitScan > 108000);
+            const BWradio = sendBandwidthCommand(activeBandwidth, tuningLowerLimitScan < 64000 || tuningLowerLimitScan > 108000);
             sendCommandToClient('S');
 
             structureCustomRanges();

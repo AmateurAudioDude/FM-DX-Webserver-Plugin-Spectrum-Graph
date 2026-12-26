@@ -671,7 +671,7 @@ function getFollowBandMode() {
 // Reads the bandwidth dropdown ('3 kHz', '56 kHz', ...); 'Auto' or a value that
 // doesn't fit the band falls back to the previous fixed widths (+/-3 kHz AM, +/-100 kHz FM, +/-50 kHz above 108 MHz).
 function getHighlightHalfWidthMHz(freq) {
-    const isAm = freq < 30.0;
+    const isAm = freq < 64.0;
     const isAboveFm = freq > 108.0;
     const fixedWidth = isAm ? 0.003 : isAboveFm ? 0.05 : 0.1;
     if (!isBandwidthHighlightOn()) return fixedWidth;
@@ -4106,7 +4106,7 @@ function initializeCanvasInteractions() {
             if (f <= 1.710) { // MW
                 return getMwStepKHz() / 1000;
             }
-            if (f < 30.0) return 0.005; // SW
+            if (f < 64.0) return 0.005; // SW
             if (f < 74.0) return 0.030; // OIRT
             if (f >= 137.0 && f < 148.0) return 0.005; // Satellites and 2m
             if (f > 108.0) return 0.025;
@@ -4181,7 +4181,7 @@ function initializeCanvasInteractions() {
             }
 
             // Calculate tooltip content
-            const freqText = freq < 30.0 || freq > 108.0 ? `${freq.toFixed(3)} MHz` : freq < fmLowerLimitClient ? `${freq.toFixed(2)} MHz` : `${freq.toFixed(1)} MHz`; // AM scan
+            const freqText = freq < 64.0 || freq > 108.0 ? `${freq.toFixed(3)} MHz` : freq < fmLowerLimitClient ? `${freq.toFixed(2)} MHz` : `${freq.toFixed(1)} MHz`; // AM scan
             const signalText = (localStorage.getItem('signalUnit') === 'sunits' && typeof window.dbfToSUnitText === 'function')
                 ? `, ${window.dbfToSUnitText(signalValue, freq)}`
                 : `, ${Math.round(signalValue.toFixed(2) - sigOffset).toFixed(0)} ${sigDesc}`;
@@ -4276,7 +4276,7 @@ function initializeCanvasInteractions() {
             if (f <= 1.710) { // MW
                 return getMwStepKHz() / 1000;
             }
-            if (f < 30.0) return 0.005; // SW
+            if (f < 64.0) return 0.005; // SW
             if (f < 74.0) return 0.030; // OIRT
             if (f >= 137.0 && f < 148.0) return 0.005; // Satellites and 2m
             if (f > 108.0) return 0.025;
@@ -4588,7 +4588,7 @@ function displayHighlightedFreqs() {
 // Highest level within half the tightest channel spacing (100 kHz FM, 9 kHz AM, 25 kHz above 108 MHz), so a one-off dip isn't read as a change
 function highestLevelNear(levels, index) {
     const freq = Number(sigArray[index].freq);
-    const tolerance = freq < 30 ? 0.0045 : freq > 108 ? 0.0125 : 0.0505;
+    const tolerance = freq < 64 ? 0.0045 : freq > 108 ? 0.0125 : 0.0505;
     let level;
     for (let j = index; j >= 0 && freq - Number(sigArray[j].freq) <= tolerance; j--) {
         if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
