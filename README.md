@@ -25,6 +25,14 @@ Installed on hundreds of FM-DX Webservers worldwide.
 >
 > Wanting to set up a **Si4732 ATS Mini Pocket Receiver**? See the [**Si4732 ATS Mini Radio Receiver wiki**](https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph/wiki/Si4732-ATS-Mini-Radio-Receiver)
 
+v1.6.1
+------
+* "Hide Extra Buttons" can now show the buttons on mouse hover
+* Faster "Open on Page Load"
+* Compatibility with unlocked TEF668X modules up to 327.1 MHz
+* Fixed buttons looking clipped during the fade in Firefox
+* Minor fixes
+
 v1.6.0
 ------
 * Added Hold Peaks markers to show signal changes

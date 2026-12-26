@@ -1,5 +1,5 @@
 /*
-    Spectrum Graph v1.6.0 by AAD
+    Spectrum Graph v1.6.1 by AAD
     https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph
 */
 
@@ -53,7 +53,7 @@ const HOLD_CHANGE_FLOOR_GATE_DB = 10;                                       // d
 const HOLD_CHANGE_FM_100KHZ_ONLY = false;                                   // FM above 74 MHz, only mark x.x0 MHz points, hides stations on 50 kHz offsets
 
 // const plugin update checker variables
-const pluginVersion = '1.6.0';
+const pluginVersion = '1.6.1';
 const pluginName = "Spectrum Graph";
 const pluginHomepageUrl = "https://github.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph";
 const pluginUpdateUrl = "https://raw.githubusercontent.com/AmateurAudioDude/FM-DX-Webserver-Plugin-Spectrum-Graph/refs/heads/main/SpectrumGraph/pluginSpectrumGraph.js";
@@ -590,12 +590,10 @@ let drawAboveCanvasTimeoutSignalMeter;
 let drawAboveCanvasTimeoutStyle;
 let resizeTimerAboveCanvas;
 let resizeTimerAboveCanvasLength = 80;
-let quickLaunchValue = 1000;
 let dataFrequencyValue;
 let graphImageData; // Used to store graph image
 let isDecimalMarkerRoundOff = DECIMAL_MARKER_ROUND_OFF;
 let isGraphOpen = false;
-let pluginButtonLocked = false; // Ignores toggle clicks during fade, without disabling the button and losing right-click function
 let isFirstMessage = true;
 let isScanComplete = true;
 let isScanInitiated = false;
@@ -606,8 +604,6 @@ let hasWarnedAwaitingPlugin = false;  // Used for reconnect
 let isSocketSetupInFlight = false;  // Used for reconnect
 let isInitialDataLoaded = false;    // Track data load status
 let isPendingOpen = false;          // Track early button click status
-let isAlreadyLaunched = false;
-let isLaunchedEarly = false;
 let isSpectrumOn = false;
 let graphError = false;
 let dataError = false;
@@ -673,17 +669,19 @@ function getFollowBandMode() {
 
 // Half the selected bandwidth in MHz for the current frequency highlight.
 // Reads the bandwidth dropdown ('3 kHz', '56 kHz', ...); 'Auto' or a value that
-// doesn't fit the band falls back to the previous fixed widths (+/-3 kHz AM, +/-100 kHz FM).
+// doesn't fit the band falls back to the previous fixed widths (+/-3 kHz AM, +/-100 kHz FM, +/-50 kHz above 108 MHz).
 function getHighlightHalfWidthMHz(freq) {
     const isAm = freq < 30.0;
-    if (!isBandwidthHighlightOn()) return isAm ? 0.003 : 0.1;
+    const isAboveFm = freq > 108.0;
+    const fixedWidth = isAm ? 0.003 : isAboveFm ? 0.05 : 0.1;
+    if (!isBandwidthHighlightOn()) return fixedWidth;
     const bwInput = document.querySelector('#data-bw input') || document.querySelector('.data-bw input');
     const bwText = (bwInput && bwInput.value) || (document.querySelector('#data-bw .selected') || {}).textContent || '';
     const match = bwText.match(/([\d.]+)\s*kHz/i);
     const bwKHz = match ? parseFloat(match[1]) : NaN;
 
-    if (isAm) return (bwKHz > 0 && bwKHz <= 12) ? bwKHz / 2000 : 0.003;
-    return (bwKHz >= 20 && bwKHz <= 400) ? bwKHz / 2000 : 0.1;
+    if (isAm || isAboveFm) return (bwKHz > 0 && bwKHz <= 17) ? bwKHz / 2000 : fixedWidth;
+    return (bwKHz >= 20 && bwKHz <= 400) ? bwKHz / 2000 : fixedWidth;
 }
 
 // MW step in kHz: MW_TUNING_STEP if set, else 'Enhanced Tuning' plugin (its API, then its saved preference), else 9
@@ -924,7 +922,7 @@ localStorageItem.displayScanningStatus = localStorage.getItem('enableSpectrumGra
 localStorageItem.spectrumColorStyle = localStorage.getItem('enableSpectrumGraphColorStyle') || SPECTRUM_COLOR_STYLE;
 localStorageItem.sweepLineOverride = localStorage.getItem('enableSpectrumGraphSweepLineOverride') || null;
 localStorageItem.autoOpenOnLoad = localStorage.getItem('enableSpectrumGraphAutoOpenOnLoad') === 'true';
-localStorageItem.hideExtraButtons = localStorage.getItem('enableSpectrumGraphHideExtraButtons') === 'true';
+localStorageItem.hideExtraButtons = localStorage.getItem('enableSpectrumGraphHideExtraButtons') || 'false';        // 'false', 'hover' or 'true'
 localStorageItem.holdChangeIncreases = localStorage.getItem('enableSpectrumGraphHoldChangeIncreases') !== 'false';
 localStorageItem.holdChangeDecreases = localStorage.getItem('enableSpectrumGraphHoldChangeDecreases') === 'true';
 localStorageItem.bandwidthHighlight = localStorage.getItem('enableSpectrumGraphBandwidthHighlight');
@@ -1119,12 +1117,13 @@ function createSettingsMenuItems() {
 
     items.push({
         label: getTranslatedText('hideExtraButtons'),
-        checked: localStorageItem.hideExtraButtons,
+        checked: localStorageItem.hideExtraButtons === 'true',
+        mixed: localStorageItem.hideExtraButtons === 'hover',
         keepOpen: true,
         onClick: () => {
-            localStorageItem.hideExtraButtons = !localStorageItem.hideExtraButtons;
-            localStorage.setItem('enableSpectrumGraphHideExtraButtons', localStorageItem.hideExtraButtons.toString());
-            applyExtraButtonsVisibility();
+            localStorageItem.hideExtraButtons = { false: 'hover', hover: 'true' }[localStorageItem.hideExtraButtons] || 'false';
+            localStorage.setItem('enableSpectrumGraphHideExtraButtons', localStorageItem.hideExtraButtons);
+            ButtonFadeManager.updateExtraButtons();
         }
     });
 
@@ -1296,8 +1295,8 @@ function createLanguageContextMenu(x, y) {
                     userSelect: 'none'
                 });
 
-                if (item.checked) {
-                    row.addClass('active-language').append('<span>\u2713</span>');
+                if (item.checked || item.mixed) {
+                    row.addClass('active-language').append(`<span>${item.checked ? '\u2713' : '\u2013'}</span>`);
                 } else if (hasSubmenu) {
                     row.append('<span>\u25b8</span>');
                 } else if (item.value !== undefined) {
@@ -1371,273 +1370,123 @@ function createLanguageContextMenu(x, y) {
 
 // Function to handle early button click
 function setupEarlyClickHandler(buttonId) {
-    const buttonObserver = new MutationObserver(() => {
-        const pluginButton = document.getElementById(buttonId);
-        if (pluginButton) {
-            buttonObserver.disconnect();
+    const pluginButton = document.getElementById(buttonId);
+    if (!pluginButton) return;
 
-            // Add click handler that queues the open request
-            const earlyClickHandler = function(e) {
-                if (!isPluginInitialized) {
-                    e.preventDefault();
-                    e.stopPropagation();
+    // Add click handler that queues the open request
+    const earlyClickHandler = function(e) {
+        e.preventDefault();
+        e.stopPropagation();
 
-                    if (!isPendingOpen) {
-                        isPendingOpen = true;
-                        logInfo(`Button click while initialising, queuing open request...`);
+        if (isPendingOpen) return;
+        isPendingOpen = true;
+        logInfo(`Button click while initialising, queuing open request...`);
 
-                        // Replace icon with spinning icon
-                        const iconElement = pluginButton.querySelector('i');
-                        if (iconElement) {
-                            // Store original icon
-                            pluginButton._originalIconClasses = iconElement.className;
+        // Replace icon with spinning icon
+        const iconElement = pluginButton.querySelector('i');
+        if (iconElement) {
+            // Store original icon
+            pluginButton._originalIconClasses = iconElement.className;
 
-                            // Spinning icon
-                            iconElement.className = 'fa-solid fa-spinner fa-spin';
-                        }
-
-                        // Highlight button
-                        if (!localStorageItem.isAboveSignalCanvas) {
-                            const highlightStyle = document.createElement('style');
-                            highlightStyle.id = 'spectrum-graph-pending-highlight';
-                            highlightStyle.textContent = `
-                                #spectrum-graph-button {
-                                    background-color: var(--color-2) !important;
-                                    filter: brightness(120%);
-                                }
-                            `;
-                            document.head.appendChild(highlightStyle);
-                        }
-                    }
-                }
-            };
-
-            pluginButton.addEventListener('click', earlyClickHandler, true);
-
-            // Store reference to remove later
-            pluginButton._earlyClickHandler = earlyClickHandler;
+            // Spinning icon
+            iconElement.className = 'fa-solid fa-spinner fa-spin';
         }
-    });
 
-    buttonObserver.observe(document.body, { childList: true, subtree: true });
-}
-
-// If required, defer until the tab is visible
-function autoOpenGraphOnceVisible() {
-    isAlreadyLaunched = true;
-
-    const fire = () => {
-        setTimeout(() => {
-            if (!isGraphOpen) toggleSpectrum();
-            isLaunchedEarly = true;
-            setTimeout(() => {
-                isLaunchedEarly = false;
-            }, 500);
-        }, 800);
-    };
-
-    if (document.hidden) {
-        document.addEventListener('visibilitychange', function onVisible() {
-            if (document.hidden) return;
-            document.removeEventListener('visibilitychange', onVisible);
-            fire();
-        });
-    } else {
-        fire();
-    }
-}
-
-// Function to check if plugin is fully initialised
-function checkPluginInitialization(buttonId) {
-    const maxWaitTime = 60000; // Maximum wait time
-    const checkInterval = 100; // Check interval
-    let elapsedTime = 0;
-
-    const initCheckInterval = setInterval(() => {
-        if (isPluginInitialized) return; // Already handled, guard against a queued tick still firing after clearInterval
-        elapsedTime += checkInterval;
-
-        // Check if both WebSocket and initial data are ready
-        if (isWebSocketReady && isInitialDataLoaded) {
-            clearInterval(initCheckInterval);
-            isPluginInitialized = true;
-            logInfo(`Plugin initialised.`);
-            enableButtonInteractions(buttonId);
-
-            // Open graph if clicked while waiting
-            if (isPendingOpen) {
-                isPendingOpen = false;
-                isAlreadyLaunched = true;
-                logInfo(`Opening graph from queued click.`);
-
-                // Restore original icon
-                const pluginButton = document.getElementById(buttonId);
-                if (pluginButton) {
-                    const iconElement = pluginButton.querySelector('i');
-                    if (iconElement && pluginButton._originalIconClasses) {
-                        iconElement.className = pluginButton._originalIconClasses;
-                        delete pluginButton._originalIconClasses;
-                    }
-
-                    // Restore original tooltip
-                    if (pluginButton._originalTooltip !== undefined) {
-                        if (pluginButton._originalTooltip) {
-                            pluginButton.setAttribute('data-tooltip', pluginButton._originalTooltip);
-                        } else {
-                            pluginButton.removeAttribute('data-tooltip');
-                        }
-                        delete pluginButton._originalTooltip;
-                    }
-                }
-
-                // Remove highlight style then open
-                setTimeout(() => {
-                    const highlightStyle = document.getElementById('spectrum-graph-pending-highlight');
-                    if (highlightStyle) {
-                        highlightStyle.remove();
-                    }
-                }, 1200);
-
-                setTimeout(() => {
-                    if (!isGraphOpen) toggleSpectrum();
-                    isLaunchedEarly = true;
-                    setTimeout(() => {
-                        isLaunchedEarly = false;
-                    }, 500);
-                }, 800);
-            } else if (localStorageItem.autoOpenOnLoad && !isGraphOpen && !(window.innerWidth < 480 && window.innerHeight > window.innerWidth)) {
-                autoOpenGraphOnceVisible();
-            }
-        } else if (elapsedTime >= maxWaitTime) {
-            // Timeout, enable anyway
-            clearInterval(initCheckInterval);
-            isPluginInitialized = true;
-            logInfo(`Plugin initialisation timeout, enabling button anyway. WebSocket: ${isWebSocketReady}, Data: ${isInitialDataLoaded}`);
-            enableButtonInteractions(buttonId);
-
-            // Open graph if clicked while waiting
-            if (isPendingOpen) {
-                isPendingOpen = false;
-                logInfo(`Opening graph from queued click after timeout.`);
-
-                // Restore original icon
-                const pluginButton = document.getElementById(buttonId);
-                if (pluginButton) {
-                    const iconElement = pluginButton.querySelector('i');
-                    if (iconElement && pluginButton._originalIconClasses) {
-                        iconElement.className = pluginButton._originalIconClasses;
-                        delete pluginButton._originalIconClasses;
-                    }
-
-                    // Restore original tooltip
-                    if (pluginButton._originalTooltip !== undefined) {
-                        if (pluginButton._originalTooltip) {
-                            pluginButton.setAttribute('data-tooltip', pluginButton._originalTooltip);
-                        } else {
-                            pluginButton.removeAttribute('data-tooltip');
-                        }
-                        delete pluginButton._originalTooltip;
-                    }
-                }
-
-                // Remove highlight style then open
-                setTimeout(() => {
-                    const highlightStyle = document.getElementById('spectrum-graph-pending-highlight');
-                    if (highlightStyle) {
-                        highlightStyle.remove();
-                    }
-                }, 1200);
-
-                setTimeout(() => {
-                    if (!isGraphOpen) toggleSpectrum();
-                    isLaunchedEarly = true;
-                    setTimeout(() => {
-                        isLaunchedEarly = false;
-                    }, 500);
-                }, 800);
-            } else if (localStorageItem.autoOpenOnLoad && !isGraphOpen && !(window.innerWidth < 480 && window.innerHeight > window.innerWidth)) {
-                autoOpenGraphOnceVisible();
-            }
-        }
-    }, checkInterval);
-}
-
-// Function to enable button after plugin initialisation
-function enableButtonInteractions(buttonId) {
-    const quickLaunchDelay = Date.now();
-    const pluginButtonOnLaunch = document.getElementById('spectrum-graph-button');
-
-    if (!pluginButtonOnLaunch) {
-        logError(`Button not found when trying to enable.`);
-        return;
-    }
-
-    // Remove early click handler if it exists
-    if (pluginButtonOnLaunch._earlyClickHandler) {
-        pluginButtonOnLaunch.removeEventListener('click', pluginButtonOnLaunch._earlyClickHandler, true);
-        delete pluginButtonOnLaunch._earlyClickHandler;
-    }
-
-    function handleClickOnLaunch() {
-        if (isAlreadyLaunched || isLaunchedEarly) return;
-        logInfo(`Quick launch.`);
+        // Highlight button
         if (!localStorageItem.isAboveSignalCanvas) {
-            document.head.appendChild(Object.assign(document.createElement('style'), {
-              textContent: `
+            applyStyle('spectrum-graph-pending-highlight', `
                 #spectrum-graph-button {
                     background-color: var(--color-2) !important;
                     filter: brightness(120%);
                 }
-              `
-            }));
+            `);
         }
-        setTimeout(() => {
-            if (!isGraphOpen && !localStorageItem.isAboveSignalCanvas) toggleSpectrum();
-            if (!localStorageItem.isAboveSignalCanvas) {
-                setTimeout(() => {
-                    document.head.appendChild(Object.assign(document.createElement('style'), {
-                      textContent: `
-                        #spectrum-graph-button {
-                            background-color: initial !important;
-                            filter: inherit;
-                        }
-                      `
-                    }));
-                }, 80);
+    };
+
+    pluginButton.addEventListener('click', earlyClickHandler, true);
+
+    // Store reference to remove later
+    pluginButton._earlyClickHandler = earlyClickHandler;
+}
+
+// Open graph during page load, the animation frame also defers it until the tab is visible
+function openGraphOnLaunch() {
+    requestAnimationFrame(() => {
+        if (!isSpectrumOn) {
+            // Settle the position first, else the graph could open and then move
+            if (ALLOW_ABOVE_CANVAS) {
+                clearTimeout(resizeTimerAboveCanvas);
+                isDrawAboveCanvas();
             }
-        }, quickLaunchValue - (Date.now() - quickLaunchDelay));
+            toggleSpectrum();
+        }
+        document.getElementById('spectrum-graph-pending-highlight')?.remove();
+    });
+}
+
+// Runs when the button is created, and again whenever the WebSocket or initial data becomes ready
+function checkPluginInitialization(hasTimedOut = false) {
+    const pluginButton = document.getElementById('spectrum-graph-button');
+    if (isPluginInitialized || !pluginButton?._earlyClickHandler) return;
+    if (!hasTimedOut && !(isWebSocketReady && isInitialDataLoaded)) return;
+
+    isPluginInitialized = true;
+    if (hasTimedOut) logInfo(`Plugin initialisation timeout, enabling button anyway. WebSocket: ${isWebSocketReady}, Data: ${isInitialDataLoaded}`);
+    else logInfo(`Plugin initialised.`);
+    enableButtonInteractions(pluginButton);
+
+    // Open graph if clicked while waiting
+    if (isPendingOpen) {
+        isPendingOpen = false;
+        logInfo(`Opening graph from queued click.`);
+
+        // Restore original icon
+        const iconElement = pluginButton.querySelector('i');
+        if (iconElement && pluginButton._originalIconClasses) {
+            iconElement.className = pluginButton._originalIconClasses;
+            delete pluginButton._originalIconClasses;
+        }
+
+        openGraphOnLaunch();
+    } else if (localStorageItem.autoOpenOnLoad && !isResolutionTooLow()) {
+        openGraphOnLaunch();
     }
+}
 
-    pluginButtonOnLaunch.addEventListener('click', handleClickOnLaunch, { once: true });
-    setTimeout(() => {
-        pluginButtonOnLaunch.removeEventListener('click', handleClickOnLaunch);
-    }, quickLaunchValue);
+// Function to enable button after plugin initialisation
+function enableButtonInteractions(pluginButton) {
+    pluginButton.removeEventListener('click', pluginButton._earlyClickHandler, true);
+    delete pluginButton._earlyClickHandler;
 
-    const buttonObserver = new MutationObserver(() => {
-        const $pluginButton = $(`#${buttonId}`);
-        if ($pluginButton.length > 0) {
-            setTimeout(() => {
-                $pluginButton.on('click', function() {
-                    if (pluginButtonLocked) return;
-                    // Code to execute on click
-                    if (drawAboveCanvasOverridePosition) {
-                        signalMeterDelay = 800;
-                        getCurrentDimensions();
-                    }
-                    toggleSpectrum();
-                });
-            }, quickLaunchValue);
-            buttonObserver.disconnect(); // Stop observing once button is found
-            // Additional code
-            const pluginButton = document.getElementById(`${buttonId}`);
-            if (pluginButton && window.innerWidth < 480 && window.innerHeight > window.innerWidth) {
-                pluginButton.setAttribute('data-tooltip', getTranslatedText('resolutionTooLowToDisplay'));
-                pluginButton.style.opacity = '0.5';
-            }
+    $(pluginButton).on('click', function() {
+        // Code to execute on click
+        if (drawAboveCanvasOverridePosition) {
+            signalMeterDelay = 800;
+            getCurrentDimensions();
         }
+        toggleSpectrum();
     });
 
-    buttonObserver.observe(document.body, { childList: true, subtree: true });
+    updateButtonDimming();
+    window.addEventListener('resize', updateButtonDimming);
+    new ResizeObserver(updateButtonDimming).observe(container); // Other plugins can show the canvas at any time
+}
+
+function isResolutionTooLow() {
+    return window.innerWidth < 480 && window.innerHeight > window.innerWidth;
+}
+
+let isButtonDimmed = false;
+
+// Dimmed in portrait on a phone, and until the canvas is visible after rotating
+function updateButtonDimming() {
+    const isTooLow = isResolutionTooLow();
+    if (isTooLow === isButtonDimmed || (!isTooLow && !container.offsetWidth)) return;
+
+    isButtonDimmed = isTooLow;
+    const pluginButton = document.getElementById('spectrum-graph-button');
+    pluginButton.setAttribute('data-tooltip', isTooLow ? getTranslatedText('resolutionTooLowToDisplay') : '');
+    pluginButton.style.opacity = isTooLow ? '0.5' : '';
 }
 
 // Create Spectrum Graph button
@@ -1697,8 +1546,7 @@ function createButton(buttonId) {
                     spectrumButtonEl.addEventListener('mouseenter', () => {
                         if (!window.matchMedia('(hover: hover)').matches) return;
                         spectrumTipTimer = setTimeout(() => {
-                            const stillTooLow = window.innerWidth < 480 && window.innerHeight > window.innerWidth;
-                            showSpectrumTip(stillTooLow
+                            showSpectrumTip(isResolutionTooLow()
                                 ? [getTranslatedText('resolutionTooLowToDisplay')]
                                 : [getTranslatedText('spectrumGraph'), getTranslatedText('rightClickForOptions')]);
                         }, 400);
@@ -1708,8 +1556,7 @@ function createButton(buttonId) {
                     spectrumButtonEl.addEventListener('click', () => {
                         hideSpectrumTip();
 
-                        const stillTooLow = window.innerWidth < 480 && window.innerHeight > window.innerWidth;
-                        if (stillTooLow) {
+                        if (isResolutionTooLow()) {
                             showSpectrumTip([getTranslatedText('resolutionTooLowToDisplay')]);
                             spectrumTipTimer = setTimeout(hideSpectrumTip, 3000);
                         }
@@ -1729,11 +1576,12 @@ function createButton(buttonId) {
                 setupEarlyClickHandler(buttonId);
 
                 // Wait for plugin initialisation before enabling button
-                checkPluginInitialization(buttonId);
+                checkPluginInitialization();
+                setTimeout(() => checkPluginInitialization(true), 60000);
 
                 // Additional code
                 requestAnimationFrame(() => {
-                    displaySignalCanvas();
+                    if (!isSpectrumOn) displaySignalCanvas();
                 });
 
                 // Resolve the promise when button is created and listeners are added
@@ -1897,6 +1745,8 @@ function getCurrentDimensions() {
     }, resizeTimerAboveCanvasLength);
 }
 
+let applyAboveCanvasStyle = () => {}; // Set once there is a position to apply
+
 // Function to draw above canvas
 function isDrawAboveCanvas() {
     resizeTimerAboveCanvasLength = 800;
@@ -1925,9 +1775,8 @@ function isDrawAboveCanvas() {
             toggleSpectrum();
             clearTimeout(drawAboveCanvasTimeout);
             drawAboveCanvasTimeout = setTimeout(() => {
-                setTimeout(() => {
-                    toggleSpectrum();
-                }, 40);
+                drawAboveCanvasTimeout = null;
+                if (!isSpectrumOn) toggleSpectrum();
             }, 400);
         }
 
@@ -1937,12 +1786,13 @@ function isDrawAboveCanvas() {
                 margin-top: ${newPosition ? -canvasFullHeight - 2 : 0}px;
             }
         `;
+        // Applied once the graph has faded out, or when it opens if that is sooner
+        applyAboveCanvasStyle = () => {
+            clearTimeout(drawAboveCanvasTimeoutStyle);
+            if (styleCanvas.textContent !== newCanvasStyle) styleCanvas.textContent = newCanvasStyle;
+        };
         clearTimeout(drawAboveCanvasTimeoutStyle);
-        drawAboveCanvasTimeoutStyle = setTimeout(() => {
-            if (styleCanvas.textContent !== newCanvasStyle) {
-                styleCanvas.textContent = newCanvasStyle;
-            }
-        }, 400);
+        drawAboveCanvasTimeoutStyle = setTimeout(applyAboveCanvasStyle, 400);
     }
 
     if (drawAboveCanvasPreviousStatus !== drawAboveCanvasIsPossible && isGraphOpen) ScanButton();
@@ -1970,16 +1820,14 @@ function isDrawAboveCanvas() {
 
     function visibilitySignalMeter(display) {
         // Signal meter plugin visibiliy
-        let styleElement = document.createElement('style');
-        styleElement.textContent = `
+        applyStyle('spectrum-graph-style-signal-meter-visibility', `
         #signal-meter-small-canvas, #signal-meter-small-marker-canvas {
             display: ${display} !important;
         }
-        `;
-        document.head.appendChild(styleElement);
+        `);
     }
 
-    visibilitySignalMeter('none');
+    if (signalMeterDelay) visibilitySignalMeter('none'); // Only while moving, as hiding it skips its fade
 
     clearTimeout(drawAboveCanvasTimeoutSignalMeter);
     drawAboveCanvasTimeoutSignalMeter = setTimeout(() => {
@@ -2131,6 +1979,10 @@ async function setupSendSocket() {
             wsSendSocket.onopen = () => {
                 logInfo(`Connected WebSocket`);
                 isWebSocketReady = true; // WebSocket ready
+                checkPluginInitialization();
+
+                // Scanner's own page script only asks for this a second after page load
+                wsSendSocket.send(JSON.stringify({ type: 'Scanner', value: { status: 'request' }, source: 'spectrum-graph', target: '127.0.0.1' }));
 
                 if (hasSocketConnectedBefore) resyncAfterReconnect();
                 hasSocketConnectedBefore = true;
@@ -2259,13 +2111,6 @@ async function setupSendSocket() {
                     if (data.type === 'Scanner') {
                         const eventData = JSON.parse(event.data);
 
-                        if (eventData === '') {
-                            const initialMessage = createMessage('request');
-                            if (wsSendSocket && wsSendSocket.readyState === WebSocket.OPEN) {
-                                wsSendSocket.send(JSON.stringify(initialMessage));
-                            }
-                        }
-
                         if (eventData.value.Scan !== undefined && eventData.value.Scan !== null && eventData.value.Scan !== '') {
                             if (eventData.value.Scan === 'on') {
                                 ScannerIsScanning = true;
@@ -2364,44 +2209,11 @@ setTimeout(() => {
 }, 400);
 
 // Function to apply fade effect and transition styles
-function applyFadeEffect(buttonId, opacity, scale) {
+function applyFadeEffect(buttonId, opacity) {
     const button = document.getElementById(buttonId);
     if (button) {
         button.style.opacity = opacity;
-        button.style.transition = 'opacity 0.4s ease-in-out, transform 0.4s ease-in-out';
-        button.style.transform = `scale(${scale})`;
-    }
-}
-
-// Fades the extra button row in/out
-let extraButtonsFadeTimeout = null;
-function applyExtraButtonsVisibility() {
-    clearTimeout(extraButtonsFadeTimeout); // Cancel still-pending fade from rapid previous toggle
-    const hide = localStorageItem.hideExtraButtons;
-
-    if (hide) {
-        EXTRA_BUTTON_IDS.forEach(id => applyFadeEffect(id, 0, 0.96));
-        applyFadeEffect('spectrum-graph-admin-btn', 0, 1);
-        extraButtonsFadeTimeout = setTimeout(() => {
-            EXTRA_BUTTON_IDS.forEach(id => {
-                const btn = document.getElementById(id);
-                if (btn) btn.style.display = 'none';
-            });
-            const adminBtn = document.getElementById('spectrum-graph-admin-btn');
-            if (adminBtn) adminBtn.remove();
-        }, 400);
-    } else {
-        EXTRA_BUTTON_IDS.forEach(id => {
-            const btn = document.getElementById(id);
-            if (btn) {
-                btn.style.transition = 'none';
-                btn.style.opacity = '0';
-                btn.style.transform = 'scale(1)';
-                btn.style.display = '';
-            }
-        });
-        extraButtonsFadeTimeout = setTimeout(() => ButtonFadeManager.refresh(), 40);
-        if (isAdmin) injectAdminSettingsButton();
+        button.style.transition = 'opacity 0.4s ease-in-out'; // No scaling, Firefox clips the edges of small scaled elements
     }
 }
 
@@ -2431,21 +2243,36 @@ function markWrappedTooltip(button, className) {
    ================================================== */
 
 const EXTRA_BUTTON_IDS = ['hold-button', 'smoothing-on-off-button', 'fixed-dynamic-on-off-button', 'auto-baseline-on-off-button', 'draw-above-canvas'];
+const GRAPH_BUTTON_IDS = ['spectrum-scan-button', ...EXTRA_BUTTON_IDS];
+
+// Reuses one style element per id, moved last to keep the same priority as a newly added one
+function applyStyle(id, css) {
+    const style = document.getElementById(id) || Object.assign(document.createElement('style'), { id });
+    if (style.textContent !== css) style.textContent = css;
+    document.head.appendChild(style);
+}
 
 // Functions to assist button fade when mouse leaves canvas
 const ButtonFadeManager = {
+    isAttached: false,
     isHoveringCanvas: false,
     hasEnteredCanvas: false,
     buttonsFaded: false,
+    extrasRevealed: false,
     fadeTimeout: null,
     resetTimeout: null,
     fadeDelay: 5000, // ms
     fadeDelayInitial: 30000, // ms
 
     getButtons() {
-        const buttons = document.querySelectorAll('#sdr-graph-button-container button:not(#spectrum-graph-admin-btn)');
-        if (!localStorageItem.hideExtraButtons) return buttons;
-        return Array.from(buttons).filter(button => !EXTRA_BUTTON_IDS.includes(button.id));
+        return document.querySelectorAll('#sdr-graph-button-container button:not(#spectrum-graph-admin-btn)');
+    },
+
+    // 'hover' shows the extra buttons from entering the graph until the buttons fade
+    updateExtraButtons() {
+        const mode = localStorageItem.hideExtraButtons;
+        const container = document.getElementById('sdr-graph-button-container');
+        if (container) container.classList.toggle('extra-buttons-hidden', mode === 'true' || (mode === 'hover' && !this.extrasRevealed));
     },
 
     updateButtonOpacity() {
@@ -2482,6 +2309,8 @@ const ButtonFadeManager = {
                         });
                         this.buttonsFaded = true;
                         this.fadeTimeout = null;
+                        this.extrasRevealed = false;
+                        this.updateExtraButtons();
                     }, this.fadeDelay);
                 }
             }
@@ -2491,7 +2320,9 @@ const ButtonFadeManager = {
     onMouseEnter() {
         this.isHoveringCanvas = true;
         this.hasEnteredCanvas = true;
+        this.extrasRevealed = true;
         this.updateButtonOpacity();
+        this.updateExtraButtons();
     },
 
     onMouseLeave() {
@@ -2504,14 +2335,18 @@ const ButtonFadeManager = {
     },
 
     attach(canvasSelector) {
+        if (this.isAttached) return;
+        this.isAttached = true;
         const canvas = document.querySelector(canvasSelector);
         canvas.addEventListener('mouseenter', () => this.onMouseEnter());
         canvas.addEventListener('mouseleave', () => this.onMouseLeave());
+        if (canvas.matches(':hover')) this.onMouseEnter(); // The mouse was already there
     },
 
     // External function to set hasEnteredCanvas to true after timeout
     setHasEnteredCanvasAfterDelay() {
         if (!this.hasEnteredCanvas) {
+            clearTimeout(this.resetTimeout);
             this.resetTimeout = setTimeout(() => {
                 this.hasEnteredCanvas = true;
                 this.updateButtonOpacity();
@@ -2519,6 +2354,8 @@ const ButtonFadeManager = {
         }
     }
 };
+
+let handleMouseEnter = null; // Belongs to the current buttons only
 
 // Create scan button to refresh graph
 function ScanButton(customRangesOnly, applyFade = true) {
@@ -2626,6 +2463,10 @@ function ScanButton(customRangesOnly, applyFade = true) {
     buttonContainer.style.opacity = '1';
     if (sdrGraph) sdrGraph.appendChild(buttonContainer);
 
+    ButtonFadeManager.attach('.canvas-container');
+    if (applyFade) ButtonFadeManager.extrasRevealed = ButtonFadeManager.isHoveringCanvas;
+    ButtonFadeManager.updateExtraButtons();
+
     // Create new button for controlling spectrum
     const spectrumButton = document.createElement('button');
     spectrumButton.id = 'spectrum-scan-button';
@@ -2659,9 +2500,9 @@ function ScanButton(customRangesOnly, applyFade = true) {
             },
         });
         function sendMessage(message) {
-            if (!canSendMessage || !wsSendSocket) return;
+            if (!canSendMessage || !wsSendSocket || wsSendSocket.readyState !== WebSocket.OPEN) return;
 
-            if (wsSendSocket) wsSendSocket.send(message);
+            wsSendSocket.send(message);
             canSendMessage = false;
 
             // Cooldown
@@ -2731,14 +2572,18 @@ function ScanButton(customRangesOnly, applyFade = true) {
         opacity: 0.5 !important;
     }
 
+    ${[...EXTRA_BUTTON_IDS, 'spectrum-graph-admin-btn'].map(id => `.extra-buttons-hidden #${id}`).join(', ')} {
+        opacity: 0 !important;
+        visibility: hidden;
+        transition: opacity 1s ease, visibility 0s 1s !important;
+    }
+
     .spectrum-tooltip-wrapped {
         /*z-index: 7;*/ /* Default is 1000, 7 might be used to display beneath buttons, but not needed if tooltip displays correctly above it */
     }
 `;
 
-    const styleElement = document.createElement('style');
-    styleElement.innerHTML = rectangularButtonStyle;
-    document.head.appendChild(styleElement);
+    applyStyle('spectrum-graph-style-scan-button', rectangularButtonStyle);
 
     /*
     ToggleAddButton(Id,                             Tooltip,                    FontAwesomeIcon,    localStorageVariable,   localStorageKey,                ButtonPosition)
@@ -2763,39 +2608,15 @@ function ScanButton(customRangesOnly, applyFade = true) {
             sdrCanvasDrawAboveCanvas.style.display = 'none';
         }
     }
-    if (!localStorageItem.hideExtraButtons) injectAdminSettingsButton();
+    injectAdminSettingsButton();
     if (typeof initTooltips === 'function') initTooltips();
     if (updateText) insertUpdateText(updateText);
 
     // Fade effect for buttons
     if (applyFade) {
-        applyFadeEffect('spectrum-scan-button', 0, 0.96);
-        applyFadeEffect('hold-button', 0, 0.96);
-        applyFadeEffect('smoothing-on-off-button', 0, 0.96);
-        applyFadeEffect('fixed-dynamic-on-off-button', 0, 0.96);
-        applyFadeEffect('auto-baseline-on-off-button', 0, 0.96);
-        applyFadeEffect('draw-above-canvas', 0, 0.96);
-
-        setTimeout(() => {
-            // Fade in effect for buttons
-            applyFadeEffect('spectrum-scan-button', 0.8, 1);
-            applyFadeEffect('hold-button', 0.8, 1);
-            applyFadeEffect('smoothing-on-off-button', 0.8, 1);
-            applyFadeEffect('fixed-dynamic-on-off-button', 0.8, 1);
-            applyFadeEffect('auto-baseline-on-off-button', 0.8, 1);
-            applyFadeEffect('draw-above-canvas', 0.8, 1);
-        }, 40);
-    }
-
-    // Enforce "Hide Extra Buttons" on top of the fade above
-    if (localStorageItem.hideExtraButtons) {
-        EXTRA_BUTTON_IDS.forEach(id => {
-            const btn = document.getElementById(id);
-            if (btn) {
-                btn.style.opacity = '0';
-                btn.style.display = 'none';
-            }
-        });
+        GRAPH_BUTTON_IDS.forEach(id => applyFadeEffect(id, 0));
+        buttonContainer.offsetHeight; // Without this the fade is skipped, as the buttons are new
+        GRAPH_BUTTON_IDS.forEach(id => applyFadeEffect(id, 0.8));
     }
 
     // Fade all buttons on canvas hover
@@ -2805,7 +2626,8 @@ function ScanButton(customRangesOnly, applyFade = true) {
     sdrGraphButtonContainer.style.opacity = 0.8;
     sdrGraphButtonContainer.style.transition = 'opacity 0.5s ease';
 
-    const handleMouseEnter = () => {
+    if (handleMouseEnter) sdrGraphCSS.removeEventListener('mouseenter', handleMouseEnter);
+    handleMouseEnter = () => {
       sdrGraphButtonContainer.style.transition = 'opacity 0.5s ease';
       sdrGraphButtonContainer.style.opacity = 1;
 
@@ -2819,9 +2641,6 @@ function ScanButton(customRangesOnly, applyFade = true) {
     } else {
         sdrGraphCSS.addEventListener('mouseenter', handleMouseEnter);
     }
-
-    // Attach button handler to canvas
-    ButtonFadeManager.attach('.canvas-container');
 
     // ─────────────────────────────────────────────
     // Additional custom ranges
@@ -2870,7 +2689,7 @@ function ScanButton(customRangesOnly, applyFade = true) {
     });
 
     function sendScan(mode) {
-        if (!isTuningAllowed || !wsSendSocket) return;
+        if (!isTuningAllowed || !wsSendSocket || wsSendSocket.readyState !== WebSocket.OPEN) return;
 
         initializeGraph();
 
@@ -2968,9 +2787,7 @@ function ScanButton(customRangesOnly, applyFade = true) {
         opacity: 1.6;
     }
     `;
-    const bandStyleEl = document.createElement('style');
-    bandStyleEl.innerHTML = bandButtonStyle;
-    document.head.appendChild(bandStyleEl);
+    applyStyle('spectrum-graph-style-band-button', bandButtonStyle);
 }
 
 // Create button
@@ -3074,9 +2891,7 @@ function ToggleAddButton(Id, Tooltip, FontAwesomeIcon, localStorageVariable, loc
     }
 `;
 
-    const styleElement = document.createElement('style');
-    styleElement.innerHTML = buttonStyle;
-    document.head.appendChild(styleElement);
+    applyStyle(`spectrum-graph-style-${Id}`, buttonStyle);
 }
 
 /* ==================================================
@@ -3154,6 +2969,7 @@ function insertUpdateText(updateText, timeout = 10, forceFadeOut = false, isHtml
             canvasContainer.style.position = 'relative';
             clearTimeout(pendingMessage1);
             pendingMessage1 = setTimeout(() => {
+                if (!isGraphOpen) return; // Closed in the meantime
                 updateTextElement.style.left = (canvas.offsetLeft + (leftMargin || 0) + 44) + 'px';
                 canvasContainer.appendChild(updateTextElement);
             }, ((isFirstMessage && !isHtml) || isInstant ? 60 : 300));
@@ -3633,11 +3449,12 @@ async function initializeGraph(checkIfScanningOnly = false, returnAfterAntennaCh
         logError(`Error during graph initialisation:`, error?.message || error);
     }
 
-    getCurrentAntenna();
+    await getCurrentAntenna(); // Hold Peaks is known by the time the graph first opens
 
     // Initial data loaded
     isInitialDataLoaded = true;
     if (debug) logInfo(`initial data loaded.`);
+    checkPluginInitialization();
 }
 
 function createdOutdatedNotice() {
@@ -3773,7 +3590,7 @@ async function getCurrentAntenna(draw = true) {
         // Fetch the initial data from api
         const basePath = window.location.pathname.replace(/\/?$/, '/');
         const apiPath = `${basePath}api`.replace(/\/+/g, '/');
-        fetch(apiPath)
+        await fetch(apiPath)
             .then(response => response.json())
             .then(data => {
                 // Data of current antenna
@@ -3784,8 +3601,7 @@ async function getCurrentAntenna(draw = true) {
 
                     if (prevAntenna !== currentAntenna && isUsingAntennaSwitch && !_reinitializingForAntennaSwitch) {
                         _reinitializingForAntennaSwitch = true;
-                        initializeGraph().finally(() => { _reinitializingForAntennaSwitch = false; });
-                        return;
+                        return initializeGraph().finally(() => { _reinitializingForAntennaSwitch = false; });
                     }
                 }
 
@@ -3795,13 +3611,6 @@ async function getCurrentAntenna(draw = true) {
                 localStorageItem.enableHold = localStorage.getItem(`enableSpectrumGraphHoldPeaks${currentAntenna}`) === 'true';     // Holds peaks
                 if (isGraphOpen) {
                     ToggleAddButton('hold-button',                  getTranslatedText('holdPeaks'),               'pause',            'enableHold',           `HoldPeaks${currentAntenna}`,   '56',  'Hold peaks');
-                    if (localStorageItem.hideExtraButtons) {
-                        const holdBtn = document.getElementById('hold-button');
-                        if (holdBtn) {
-                            holdBtn.style.opacity = '0';
-                            holdBtn.style.display = 'none';
-                        }
-                    }
                     ButtonFadeManager.refresh(); // Called after a button redraw
                 }
                 if (typeof initTooltips === 'function') initTooltips();
@@ -3820,16 +3629,25 @@ async function getCurrentAntenna(draw = true) {
                     CANVAS DISPLAY
    ================================================== */
 
+// Open and close steps still waiting to run, cancelled by the next toggle so they can't act on the wrong state
+let canvasStepTimers = [];
+
+function addCanvasStep(step, delay) {
+    canvasStepTimers.push(setTimeout(step, delay));
+}
+
+function cancelCanvasSteps() {
+    canvasStepTimers.forEach(clearTimeout);
+    canvasStepTimers = [];
+}
+
 // Display signal canvas (default)
 function displaySignalCanvas() {
-    // Lock button
+    cancelCanvasSteps();
+
     const pluginButton = document.getElementById('spectrum-graph-button');
     if (pluginButton) {
         pluginButton.classList.remove('active');
-        if (isGraphOpen) pluginButtonLocked = true;
-        setTimeout(() => {
-            pluginButtonLocked = false;
-        }, 400);
     } else {
         if (window.location.pathname !== '/setup') {
             if (typeof addIconToPluginPanel === 'function') {
@@ -3845,9 +3663,8 @@ function displaySignalCanvas() {
     if (!graphError && isGraphOpen && sdrCanvas) insertUpdateText(false, 5, true); // Fade out any notices
 
     if (sdrCanvas) {
-        sdrCanvas.style.display = 'block';
         // Fade effect
-        setTimeout(() => {
+        addCanvasStep(() => {
             sdrCanvas.style.visibility = 'hidden';
             sdrCanvas.style.position = 'absolute';
         }, 300);
@@ -3858,51 +3675,17 @@ function displaySignalCanvas() {
         isGraphOpen = false;
     }
 
-    setTimeout(() => {
-        applyFadeEffect('spectrum-scan-button', 0, 0.96);
-        applyFadeEffect('hold-button', 0, 0.96);
-        applyFadeEffect('smoothing-on-off-button', 0, 0.96);
-        applyFadeEffect('fixed-dynamic-on-off-button', 0, 0.96);
-        applyFadeEffect('auto-baseline-on-off-button', 0, 0.96);
-        applyFadeEffect('draw-above-canvas', 0, 0.96);
-    }, 10);
+    GRAPH_BUTTON_IDS.forEach(id => applyFadeEffect(id, 0));
 
-    setTimeout(() => {
-        const sdrCanvasButtonContainer = document.getElementById('sdr-graph-button-container');
-        if (sdrCanvasButtonContainer) {
-            sdrCanvasButtonContainer.style.display = 'none';
-        }
-        const sdrCanvasScanButton = document.getElementById('spectrum-scan-button');
-        if (sdrCanvasScanButton) {
-            sdrCanvasScanButton.style.display = 'none';
-        }
-        const sdrCanvasHoldButton = document.getElementById('hold-button');
-        if (sdrCanvasHoldButton) {
-            sdrCanvasHoldButton.style.display = 'none';
-        }
-        const sdrCanvasSmoothingButton = document.getElementById('smoothing-on-off-button');
-        if (sdrCanvasSmoothingButton) {
-            sdrCanvasSmoothingButton.style.display = 'none';
-        }
-        const sdrCanvasFixedDynamicButton = document.getElementById('fixed-dynamic-on-off-button');
-        if (sdrCanvasFixedDynamicButton) {
-            sdrCanvasFixedDynamicButton.style.display = 'none';
-        }
-        const sdrCanvasAutoBaselineButton = document.getElementById('auto-baseline-on-off-button');
-        if (sdrCanvasAutoBaselineButton) {
-            sdrCanvasAutoBaselineButton.style.display = 'none';
-        }
-        const sdrCanvasDrawAboveCanvas = document.getElementById('draw-above-canvas');
-        if (sdrCanvasDrawAboveCanvas) {
-            sdrCanvasDrawAboveCanvas.style.display = 'none';
-        }
-        const sdrCanvasUpdateText = document.querySelector('.spectrum-graph-update-text');
-        if (sdrCanvasUpdateText) {
-            sdrCanvasUpdateText.remove();
-        }
-        // Hide canvas
-        const sdrGraph = document.getElementById('sdr-graph');
-        if (sdrGraph) sdrGraph.style.display = 'none';
+    addCanvasStep(() => {
+        ['sdr-graph-button-container', ...GRAPH_BUTTON_IDS, 'sdr-graph'].forEach(id => {
+            const element = document.getElementById(id);
+            if (element) element.style.display = 'none';
+        });
+        document.querySelectorAll('.spectrum-graph-update-text').forEach(element => element.remove());
+
+        // RDS Logger hides the signal canvas late if it was opened just before this graph
+        if (loggingCanvas && loggingCanvas.style.display === 'none' && signalCanvas) signalCanvas.style.display = 'block';
     }, 400);
 
     const loggingCanvas = document.getElementById('logging-canvas');
@@ -3920,96 +3703,92 @@ function displaySignalCanvas() {
     const signalCanvas = document.getElementById('signal-canvas');
     if (signalCanvas) {
         signalCanvas.style.display = 'block';
-        setTimeout(() => {
-            // Fade in effect
-            signalCanvas.style.visibility = 'visible';
-            signalCanvas.style.opacity = 1;
-            signalCanvas.style.transition = 'opacity 0.3s ease-in-out, transform 0.5s ease-in-out';
-            signalCanvas.style.transform = 'scale(1)';
-        }, 40);
+        signalCanvas.offsetHeight; // Without this the fade is skipped, as it was not displayed until now
+        // Fade in effect
+        signalCanvas.style.visibility = 'visible';
+        signalCanvas.style.opacity = 1;
+        signalCanvas.style.transition = 'opacity 0.3s ease-in-out, transform 0.5s ease-in-out';
+        signalCanvas.style.transform = 'scale(1)';
     }
 }
 
 // Display SDR graph output
 function displaySdrGraph(applyFade = true) {
-    // Show canvas
-    const sdrGraph = document.getElementById('sdr-graph');
-    if (sdrGraph) sdrGraph.style.display = 'block';
+    cancelCanvasSteps();
+    applyAboveCanvasStyle();
 
-    setTimeout(() => {
-        // Lock button
-        const pluginButton = document.getElementById('spectrum-graph-button');
-        pluginButton.classList.add('active');
-        pluginButtonLocked = true;
-        setTimeout(() => {
-            pluginButtonLocked = false;
-        }, 400);
+    const pluginButton = document.getElementById('spectrum-graph-button');
+    pluginButton.classList.add('active');
 
-        const sdrCanvas = document.getElementById('sdr-graph');
-        if (sdrCanvas) {
-            sdrCanvas.style.display = 'block';
-            // Fade in effect
-            sdrCanvas.style.visibility = 'visible';
-            sdrCanvas.style.opacity = 1;
-            sdrCanvas.style.transform = 'scale(1)';
-            isGraphOpen = true;
-            ButtonFadeManager.setHasEnteredCanvasAfterDelay();
-            if (!BORDERLESS_THEME) {
-                canvas.style.border = "1px solid var(--color-3)";
-                canvas.style.borderRadius = "16px";
-            }
-            setTimeout(drawGraph, drawGraphDelay);
-            const signalCanvas = document.getElementById('signal-canvas');
-            if (signalCanvas) {
-                signalCanvas.style.position = 'absolute';
-                if (!drawAboveCanvasOverridePosition) {
-                    setTimeout(() => {
-                        signalCanvas.style.display = 'none';
-                    }, 300);
-                    // Fade effect
-                    signalCanvas.style.opacity = 0;
-                    signalCanvas.style.transition = 'opacity 0.4s ease-in-out, transform 0.5s ease-in-out';
-                    signalCanvas.style.transform = 'scale(0.98)';
+    const loggingCanvas = document.getElementById('logging-canvas');
+    if (loggingCanvas) {
+        loggingCanvas.style.display = 'none';
+    }
+    const loggingCanvasButtons = document.querySelector('.download-buttons-container');
+    if (loggingCanvasButtons) {
+        loggingCanvasButtons.style.display = 'none';
+    }
+    const ContainerRotator = document.getElementById('containerRotator');
+    if (ContainerRotator) {
+        if (HIDE_ROTATOR_CONTAINER) {
+            ContainerRotator.style.display = 'none';
+            canvasFullWidthOffset = 0;
+        } else {
+            canvasFullWidthOffset = 204;
+            applyStyle('spectrum-graph-style-rotator', `
+                #sdr-graph {
+                    width: 82%;
+                    margin-left: 200px;
                 }
+            `);
+            resizeCanvas();
+        }
+    }
+    const ContainerAntenna = document.getElementById('Antenna');
+    if (ContainerAntenna) {
+        ContainerAntenna.style.display = 'none';
+    }
+
+    const sdrCanvas = document.getElementById('sdr-graph');
+    if (sdrCanvas) {
+        isGraphOpen = true;
+        drawGraph();
+        sdrCanvas.style.display = 'block';
+        sdrCanvas.offsetHeight; // Without this the fade is skipped, as it was not displayed until now
+        // Fade in effect
+        sdrCanvas.style.visibility = 'visible';
+        sdrCanvas.style.transition = 'opacity 0.4s ease-in-out, transform 0.4s ease-in-out';
+        sdrCanvas.style.opacity = 1;
+        sdrCanvas.style.transform = 'scale(1)';
+        ButtonFadeManager.setHasEnteredCanvasAfterDelay();
+        if (!BORDERLESS_THEME) {
+            canvas.style.border = "1px solid var(--color-3)";
+            canvas.style.borderRadius = "16px";
+        }
+        const signalCanvas = document.getElementById('signal-canvas');
+        if (signalCanvas) {
+            signalCanvas.style.position = 'absolute';
+            if (!drawAboveCanvasOverridePosition) {
+                addCanvasStep(() => {
+                    signalCanvas.style.display = 'none';
+                }, 300);
+                // Fade effect
+                signalCanvas.style.opacity = 0;
+                signalCanvas.style.transition = 'opacity 0.4s ease-in-out, transform 0.5s ease-in-out';
+                signalCanvas.style.transform = 'scale(0.98)';
             }
         }
-        const loggingCanvas = document.getElementById('logging-canvas');
-        if (loggingCanvas) {
-            loggingCanvas.style.display = 'none';
-        }
-        const loggingCanvasButtons = document.querySelector('.download-buttons-container');
-        if (loggingCanvasButtons) {
-            loggingCanvasButtons.style.display = 'none';
-        }
-        const ContainerRotator = document.getElementById('containerRotator');
-        if (ContainerRotator) {
-            if (HIDE_ROTATOR_CONTAINER) {
-                ContainerRotator.style.display = 'none';
-                canvasFullWidthOffset = 0;
-            } else {
-                canvasFullWidthOffset = 204;
-                const style = document.createElement('style');
-                style.textContent = `
-                    #sdr-graph {
-                        width: 82%;
-                        margin-left: 200px;
-                    }
-                `;
-                document.head.appendChild(style);
-                resizeCanvas();
-            }
-        }
-        const ContainerAntenna = document.getElementById('Antenna');
-        if (ContainerAntenna) {
-            ContainerAntenna.style.display = 'none';
-        }
-        ScanButton(false, applyFade);
-    }, 40);
+    }
+    ScanButton(false, applyFade);
+}
+
+function isPortraitPhone() {
+    return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && window.matchMedia("(orientation: portrait)").matches && window.innerWidth <= 480;
 }
 
 // Adjust dataCanvas height based on window height
 function adjustSdrGraphCanvasHeight(draw = true) {
-    if (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && window.matchMedia("(orientation: portrait)").matches && window.innerWidth <= 480) {
+    if (isPortraitPhone()) {
         displaySignalCanvas(); // Ensure it doesn't appear in portrait mode
     } else {
         if (window.innerHeight <= windowHeight && window.innerWidth > 480) {
@@ -4023,11 +3802,16 @@ function adjustSdrGraphCanvasHeight(draw = true) {
 
 // Toggle spectrum state and update UI accordingly
 function toggleSpectrum() {
-    if (isLaunchedEarly) return;
+    // While being moved above or below the signal canvas the graph is only closed briefly, so leave it closed
+    if (drawAboveCanvasTimeout) {
+        clearTimeout(drawAboveCanvasTimeout);
+        drawAboveCanvasTimeout = null;
+        return;
+    }
     // Do not proceed to open canvas if signal canvas is hidden
-    if (!document.querySelector("#signal-canvas")?.offsetParent && !isSpectrumOn) return;
+    if (!document.querySelector("#signal-canvas")?.offsetParent && !isGraphOpen) return;
 
-    signalText = localStorage.getItem('signalUnit');
+    signalUnits();
 
     const SpectrumButton = document.getElementById('spectrum-graph-button');
     const ButtonsContainer = document.querySelector('.download-buttons-container');
@@ -4047,6 +3831,9 @@ function toggleSpectrum() {
         // Opening clears the canvas, so a scan's empty old data would leave it blank
         useEmptyScanFrame();
 
+        // Set before the graph is drawn, as setting the height clears the canvas
+        adjustSdrGraphCanvasHeight(false);
+
         // Perform when spectrum is on
         displaySdrGraph();
 
@@ -4054,9 +3841,6 @@ function toggleSpectrum() {
         if (antennaImage) {
             antennaImage.style.visibility = 'hidden';
         }
-
-        // Set initial height with delay
-        setTimeout(adjustSdrGraphCanvasHeight(false), 400);
     } else {
         // Update button appearance
         SpectrumButton.classList.remove('bg-color-4');
@@ -4075,7 +3859,6 @@ function toggleSpectrum() {
             antennaImage.style.visibility = 'visible';
         }
     }
-    signalUnits();
 }
 
 /* ==================================================
@@ -4175,7 +3958,7 @@ function findSpectrumGraphBand(freqMHz) {
     const freqKHz = Math.round(freqMHz * 1000);
     const band = definedBandsClient.find(b => freqKHz >= b.start && freqKHz <= b.end);
     if (band) return { key: `SG:${band.name}` };
-    if (freqMHz >= 64) return { key: freqMHz >= fmLowerLimitClient ? 'SG#FM' : 'SG#BelowFM' };
+    if (freqMHz >= 64 && freqMHz <= 108) return { key: freqMHz >= fmLowerLimitClient ? 'SG#FM' : 'SG#BelowFM' };
     return null;
 }
 
@@ -4325,6 +4108,8 @@ function initializeCanvasInteractions() {
             }
             if (f < 30.0) return 0.005; // SW
             if (f < 74.0) return 0.030; // OIRT
+            if (f >= 137.0 && f < 148.0) return 0.005; // Satellites and 2m
+            if (f > 108.0) return 0.025;
             return 0.100; // FM
         }
 
@@ -4346,7 +4131,7 @@ function initializeCanvasInteractions() {
             const originalSignalValue = Number(closestPoint.sig);
 
             let signalValue;
-            if (!CORRECT_TOOLTIP_PEAKS) {
+            if (!CORRECT_TOOLTIP_PEAKS || freq > 108.0) { // Above 108 MHz the points beside it are other channels
                 signalValue = Number(closestPoint.sig);
             } else {
                 const idx = sigArray.indexOf(closestPoint);
@@ -4396,7 +4181,7 @@ function initializeCanvasInteractions() {
             }
 
             // Calculate tooltip content
-            const freqText = freq < 30.0 ? `${freq.toFixed(3)} MHz` : freq < fmLowerLimitClient ? `${freq.toFixed(2)} MHz` : `${freq.toFixed(1)} MHz`; // AM scan
+            const freqText = freq < 30.0 || freq > 108.0 ? `${freq.toFixed(3)} MHz` : freq < fmLowerLimitClient ? `${freq.toFixed(2)} MHz` : `${freq.toFixed(1)} MHz`; // AM scan
             const signalText = (localStorage.getItem('signalUnit') === 'sunits' && typeof window.dbfToSUnitText === 'function')
                 ? `, ${window.dbfToSUnitText(signalValue, freq)}`
                 : `, ${Math.round(signalValue.toFixed(2) - sigOffset).toFixed(0)} ${sigDesc}`;
@@ -4493,6 +4278,8 @@ function initializeCanvasInteractions() {
             }
             if (f < 30.0) return 0.005; // SW
             if (f < 74.0) return 0.030; // OIRT
+            if (f >= 137.0 && f < 148.0) return 0.005; // Satellites and 2m
+            if (f > 108.0) return 0.025;
             return 0.100; // FM
         }
 
@@ -4623,6 +4410,9 @@ function applyBackgroundBlur() {
 }
 applyBackgroundBlur();
 
+// Starts in the closed state
+Object.assign(canvas.style, { display: 'none', visibility: 'hidden', position: 'absolute', opacity: '0', transform: 'scale(0.96)' });
+
 function resizeCanvas() {
     getCurrentDimensions();
     let fixedWidth = (canvasFullWidth - canvasWidthOffset) - canvasFullWidthOffset;
@@ -4635,7 +4425,15 @@ document.addEventListener('DOMContentLoaded', () => {
     resizeCanvas();
 });
 
-window.addEventListener("resize", resizeCanvas);
+window.addEventListener("resize", () => {
+    resizeCanvas();
+
+    // Reopen a graph that was only closed by portrait mode
+    if (isSpectrumOn && !isGraphOpen && !isPortraitPhone()) {
+        useEmptyScanFrame();
+        displaySdrGraph();
+    }
+});
 
 if (window.innerHeight <= windowHeight && window.innerWidth > 480) {
     canvas.height = canvasHeightSmall;
@@ -4787,10 +4585,10 @@ function displayHighlightedFreqs() {
 /* ==================================================
                     DRAW GRAPH
    ================================================== */
-// Highest level within half the tightest channel spacing (100 kHz FM, 9 kHz AM), so a one-off dip isn't read as a change
+// Highest level within half the tightest channel spacing (100 kHz FM, 9 kHz AM, 25 kHz above 108 MHz), so a one-off dip isn't read as a change
 function highestLevelNear(levels, index) {
     const freq = Number(sigArray[index].freq);
-    const tolerance = freq < 30 ? 0.0045 : 0.0505;
+    const tolerance = freq < 30 ? 0.0045 : freq > 108 ? 0.0125 : 0.0505;
     let level;
     for (let j = index; j >= 0 && freq - Number(sigArray[j].freq) <= tolerance; j--) {
         if (levels[j] !== undefined && (level === undefined || levels[j] > level)) level = levels[j];
@@ -5014,7 +4812,7 @@ function drawGraph() {
         : Math.max(Math.min(...sigArray.map(d => d.freq)) || 88, 0);
     const maxFreq = axisBounds
         ? axisBounds.upper
-        : Math.min(Math.max(...sigArray.map(d => d.freq)) || 108, 200);
+        : Math.min(Math.max(...sigArray.map(d => d.freq)) || 108, 330);
 
     isDecimalMarkerRoundOff = DECIMAL_MARKER_ROUND_OFF && (maxFreq - minFreq > 10);
 
@@ -5035,7 +4833,7 @@ function drawGraph() {
         if (isDecimalMarkerRoundOff) {
             freqStep = 0.5;
         } else {
-            freqStep = maxFreq <= fmLowerLimitClient ? 0.3 : 0.4; // 0.3 is a whole number of 30 kHz OIRT channels
+            freqStep = maxFreq <= fmLowerLimitClient ? 0.3 : maxFreq > 108 ? 0.5 : 0.4; // 0.3 is a whole number of 30 kHz OIRT channels
         }
     } else if (approxSpacing < 320) {
         if (isDecimalMarkerRoundOff) {
@@ -5528,7 +5326,8 @@ function drawGraph() {
     // Only draw if the frequency is within or near the graph range
     if (highlightFreq >= minFreq - 0.1 && highlightFreq <= maxFreq + 0.1) {
         // Highlight width follows the selected bandwidth, centred on the tuned frequency
-        const halfWidth = getHighlightHalfWidthMHz(highlightFreq);
+        let halfWidth = getHighlightHalfWidthMHz(highlightFreq);
+        if (highlightFreq > 108.0) halfWidth = Math.max(halfWidth, 2 / xScale); // At least 4 pixels wide
         let highlightBandwidthLow = halfWidth;
         let highlightBandwidthHigh = halfWidth;
 
