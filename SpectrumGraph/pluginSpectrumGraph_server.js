@@ -211,6 +211,7 @@ const hasFilterTable = isDeviceCompatible || deviceConfig === 'si47xx';
 
 const hfUpperLimit = deviceConfig === 'si47xx' ? 30 : 27; // MHz
 const hfExtendedLimitScaled = deviceConfig === 'si47xx' || deviceConfig === 'xdr' ? 30000 : 32760; // kHz, for a tuner already above hfUpperLimit
+const lowestFmScaled = deviceName === 'TEF668X' ? 46000 : 64000; // kHz, below 64 MHz only with firmware that tunes there
 
 // Normalise IP address
 function normalizeIp(ip) {
@@ -319,6 +320,7 @@ function customRouter() {
                 progressiveScanBatchMs:   !isNaN(Number(body.progressiveScanBatchMs)) ? Math.min(2000, Math.max(20, Number(body.progressiveScanBatchMs))) : progressiveScanBatchMs,
                 progressiveScanReferenceClients: !isNaN(Number(body.progressiveScanReferenceClients)) ? Math.min(100, Math.max(1, Number(body.progressiveScanReferenceClients))) : progressiveScanReferenceClients,
                 vhfBandsAdded:      true,
+                bandIAdded:         true,
                 definedBands:      Array.isArray(body.definedBands) && body.definedBands.length > 0 &&
                                     body.definedBands.every(b => b && typeof b.name === 'string' &&
                                         Number.isFinite(b.start) && Number.isFinite(b.end) &&
@@ -634,7 +636,7 @@ ${bannersHtml}
     </div>
 
     <div id="tab-bands" class="tab-content">
-        <p style="font-size:12px;color:var(--muted);margin:4px 0 16px">Matched by current frequency for AM/SW scans. All values in kHz. Bands from 64 to 108&nbsp;MHz use FM demodulator logic, bands above that need a tuner that covers them.</p>
+        <p style="font-size:12px;color:var(--muted);margin:4px 0 16px">Matched by current frequency for AM/SW scans. All values in kHz. Bands from ${lowestFmScaled / 1000} to 108&nbsp;MHz use FM demodulator logic. Not every tuner covers the bands below 65 and above 108&nbsp;MHz.</p>
         <div class="bands-wrap">
             <table>
                 <thead><tr><th>Name</th><th>Start (kHz)</th><th>End (kHz)</th><th>Step (kHz)</th><th>BW (kHz)</th><th>Est. Time</th><th></th></tr></thead>
@@ -797,7 +799,7 @@ ${clientFieldsHtml('advanced')}
         const spanKHz = (highMHz - lowMHz) * 1000;
         if (!(spanKHz > 0) || !(stepKHz > 0)) return null;
         const points = Math.floor(spanKHz / stepKHz) + 1;
-        const ms = lowMHz > 108 ? 250 + points * VHF_POINT_MS : lowMHz >= 64 ? 300 + points * FM_POINT_MS : 250 + points * HF_POINT_MS;
+        const ms = lowMHz > 108 ? 250 + points * VHF_POINT_MS : lowMHz >= ${lowestFmScaled / 1000} ? 300 + points * FM_POINT_MS : 250 + points * HF_POINT_MS;
         return Math.ceil(ms / 100) / 10;
     }
 
@@ -809,7 +811,7 @@ ${clientFieldsHtml('advanced')}
             if (high > ${hfUpperLimit}) high = ${hfUpperLimit};
             if (!document.getElementById('disableHfSpanLimit').checked && high - low > 3) high = low + 3;
         } else {
-            if (low < 64) low = 64;
+            low = Math.max(low, high <= 64 ? ${lowestFmScaled / 1000} : 64);
             if (high > 108) high = 108;
         }
         return { low, high };
@@ -1068,13 +1070,23 @@ const VHF_BANDS = deviceName !== 'TEF668X' ? [] : [
     { name: 'Band III low',  start: 174000, end: 202000, step: 100, bw: 17 }, // 202 MHz is between DAB blocks 8D and 9A
     { name: 'Band III high', start: 202000, end: 230000, step: 100, bw: 17 },
 ];
-const DEFAULT_DEFINED_BANDS = [...BASE_BANDS, ...VHF_BANDS];
+// Ends below 64 MHz, the lowest frequency of other firmware
+const BAND_I = deviceName !== 'TEF668X' ? [] : [
+    { name: 'Band I', start: 46000, end: 63950, step: 50, bw: 56 },
+];
+
+function insertBandI(bands) {
+    const oirtIndex = BASE_BANDS.length - 1;
+    return [...bands.slice(0, oirtIndex), ...BAND_I, ...bands.slice(oirtIndex)];
+}
+
+const DEFAULT_DEFINED_BANDS = insertBandI([...BASE_BANDS, ...VHF_BANDS]);
 let definedBands = DEFAULT_DEFINED_BANDS.map(b => ({ ...b }));
 
-// True for the default ranges of versions without the bands above 108 MHz, whatever their name, step or bandwidth
-function hasBaseBandRanges(bands) {
-    return Array.isArray(bands) && bands.length === BASE_BANDS.length &&
-        BASE_BANDS.every((band, i) => bands[i]?.start === band.start && bands[i]?.end === band.end);
+// True for the default ranges of an earlier version, whatever their name, step or bandwidth
+function hasBandRanges(bands, defaults) {
+    return Array.isArray(bands) && bands.length === defaults.length &&
+        defaults.every((band, i) => bands[i]?.start === band.start && bands[i]?.end === band.end);
 }
 
 // Radio firmware can tune above 108 MHz but only scans FM there
@@ -1161,11 +1173,12 @@ const defaultConfig = {
     progressiveScanReferenceClients: 100,
     ...Object.fromEntries(CLIENT_SETTINGS.map(s => [s.key, s.def])),
     vhfBandsAdded: true,
+    bandIAdded: true,
     definedBands: DEFAULT_DEFINED_BANDS,
 };
 
 // Order of keys in configuration file
-const configKeyOrder = ['rescanDelay', 'tuningRange', 'tuningStepSize', 'tuningBandwidth', 'fmLowerLimit', 'customRanges', 'disableHfSpanLimit', 'disableHfScanning', 'sendBothBandwidthCommands', 'warnIncompleteData', 'logLocalCommands', 'clearGraphOnScan', 'progressiveScanEnabled', 'progressiveScanSweepLine', 'progressiveScanBatchMs', 'progressiveScanReferenceClients', ...CLIENT_SETTINGS.map(s => s.key), 'vhfBandsAdded', 'definedBands'];
+const configKeyOrder = ['rescanDelay', 'tuningRange', 'tuningStepSize', 'tuningBandwidth', 'fmLowerLimit', 'customRanges', 'disableHfSpanLimit', 'disableHfScanning', 'sendBothBandwidthCommands', 'warnIncompleteData', 'logLocalCommands', 'clearGraphOnScan', 'progressiveScanEnabled', 'progressiveScanSweepLine', 'progressiveScanBatchMs', 'progressiveScanReferenceClients', ...CLIENT_SETTINGS.map(s => s.key), 'vhfBandsAdded', 'bandIAdded', 'definedBands'];
 
 // Function to ensure folder and file exist
 function checkConfigFile() {
@@ -1194,9 +1207,14 @@ function loadConfigFile(isReloaded) {
             let configModified = false;
 
             // Once per config, so bands the user removes stay removed
-            if (VHF_BANDS.length > 0 && !('vhfBandsAdded' in config) && hasBaseBandRanges(config.definedBands)) {
+            if (VHF_BANDS.length > 0 && !('vhfBandsAdded' in config) && hasBandRanges(config.definedBands, BASE_BANDS)) {
                 logInfo(`[${pluginName}] Default band ranges found in config. Adding the bands above 108 MHz.`);
                 config.definedBands = [...config.definedBands, ...VHF_BANDS];
+            }
+            if (BAND_I.length > 0 && !('bandIAdded' in config) &&
+                [BASE_BANDS, [...BASE_BANDS, ...VHF_BANDS]].some(defaults => hasBandRanges(config.definedBands, defaults))) {
+                logInfo(`[${pluginName}] Default band ranges found in config. Adding Band I.`);
+                config.definedBands = insertBandI(config.definedBands);
             }
 
             // Check and add missing options with default values
@@ -2243,7 +2261,7 @@ function isHfScanCommand(command) {
         const range = formattedCustomRanges[command === 'scan-1' ? 0 : 1];
         return !!range && range.low < 30;
     }
-    return command === 'scan' && currentFrequency < 64;
+    return command === 'scan' && currentFrequency < lowestFmScaled / 1000;
 }
 
 function warnUnsupportedStep(lowerScaled, step) {
@@ -2360,6 +2378,11 @@ async function startScan(command) {
         tuningUpperLimitScan = foundBand.end;
         activeStepSize = foundBand.step;
         activeBandwidth = foundBand.bw;
+    } else if (currentFrequencyScaled >= lowestFmScaled && currentFrequencyScaled < 64000) {
+        // Without a band, the tuning range or all of it
+        const tuningRangeScaled = tuningRange ? tuningRange * SCALE : 64000;
+        tuningLowerLimitScan = Math.max(lowestFmScaled, currentFrequencyScaled - tuningRangeScaled);
+        tuningUpperLimitScan = Math.min(63950, currentFrequencyScaled + tuningRangeScaled);
     } else if (currentFrequencyScaled < 64000) {
         const hfLimitScaled = currentFrequency > hfUpperLimit ? hfExtendedLimitScaled : hfUpperLimit * SCALE;
         tuningLowerLimitScan = Math.max(144, currentFrequencyScaled - 500);
@@ -2439,7 +2462,7 @@ async function startScan(command) {
             sendCommandToClient(`Sb${tuningUpperLimitScan}`);
             sendCommandToClient(`Sc${activeStepSize}`);
             
-            const BWradio = sendBandwidthCommand(activeBandwidth, tuningLowerLimitScan < 64000 || tuningLowerLimitScan > 108000);
+            const BWradio = sendBandwidthCommand(activeBandwidth, tuningLowerLimitScan < lowestFmScaled || tuningLowerLimitScan > 108000);
             sendCommandToClient('S');
 
             structureCustomRanges();
@@ -2483,7 +2506,7 @@ async function startScan(command) {
             activeStepSize = range.step ?? (rangeLowerScaled <= 1710 ? 1 : 2);
             activeBandwidth = 3;
         } else {
-            if (rangeLowerScaled < 64000) rangeLowerScaled = 64000;
+            rangeLowerScaled = Math.max(rangeLowerScaled, rangeUpperScaled <= 64000 ? lowestFmScaled : 64000);
             if (rangeUpperScaled > 108000) rangeUpperScaled = 108000;
             activeStepSize = range.step ?? (rangeUpperScaled <= fmLowerLimitScaled ? 30 : tuningStepSize);
             activeBandwidth = rangeUpperScaled <= fmLowerLimitScaled ? (deviceConfig === 'si47xx' ? 40 : deviceConfig === 'xdr' ? 55 : 56) : tuningBandwidth;
@@ -2491,7 +2514,7 @@ async function startScan(command) {
 
         if (rangeUpperScaled <= rangeLowerScaled) {
             isScanHalted(true);
-            logWarn(`${pluginName}: Custom range ${range.low}-${range.high} MHz falls outside the tuner's 0.144-${hfUpperLimit} and 64-108 MHz coverage.`);
+            logWarn(`${pluginName}: Custom range ${range.low}-${range.high} MHz falls outside the tuner's 0.144-${hfUpperLimit} and ${lowestFmScaled / 1000}-108 MHz coverage.`);
             return;
         }
 
