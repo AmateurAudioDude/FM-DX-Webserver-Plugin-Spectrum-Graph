@@ -357,7 +357,10 @@ function customRouter() {
         const amWidths = deviceConfig === 'si47xx' ? SI47XX_AM_WIDTHS : TEF_AM_WIDTHS;
         const edgeLabel = (list, i, narrow, wide) => i === 0 ? ` ${narrow}` : i === list.length - 1 ? ` ${wide}` : '';
 
+        const narrowWidths = deviceName === 'TEF668X' ? TEF_NARROW_WIDTHS : [];
+
         const bwOptions = [
+            ...narrowWidths.map(w => ({ val: w, label: `${w} kHz (if supported)` })),
             ...fmWidths.map((w, i) => ({ val: w, label: `${w} kHz${edgeLabel(fmWidths, i, '(FM narrow)', '(FM wide)')}` })),
             ...amWidths.map((w, i) => ({ val: w, label: `AM ${w} kHz${edgeLabel(amWidths, i, '(narrow)', '(wide)')}` })),
         ];
@@ -529,7 +532,7 @@ ${bannersHtml}
                 <div class="field-control"><input type="number" id="tuningStepSize" value="${cfg.tuningStepSize}" min="1" step="1"></div>
             </div>
             <div class="field-row">
-                <div><div class="field-label">FM Bandwidth</div><div class="field-hint">Filter bandwidth for FM scans in kHz. Set to 0 for the tuner's automatic bandwidth.${hasFilterTable ? `<br>Supported values for ${deviceName}: ${supportedBandwidths}.` : ''}</div></div>
+                <div><div class="field-label">FM Bandwidth</div><div class="field-hint">Filter bandwidth for FM scans in kHz. Set to 0 for the tuner's automatic bandwidth.${hasFilterTable ? `<br>Supported values for ${deviceName}: ${supportedBandwidths}.` : ''}${narrowWidths.length ? `<br>With firmware that has these filters also ${narrowWidths.join(', ')}. Other firmware uses 56.` : ''}</div></div>
                 <div class="field-control"><input type="number" id="tuningBandwidth" value="${cfg.tuningBandwidth}" min="0" step="1"></div>
             </div>
             <div class="field-row">
@@ -2227,6 +2230,13 @@ function filterIndexFor(bandwidth) {
     return bandwidth in FILTER_INDEX_TEF ? FILTER_INDEX_TEF[bandwidth] : null;
 }
 
+// Only some TEF668X firmware has these, and only as 'Sw'. The rest uses 56 kHz, which the reply does not tell
+const TEF_NARROW_WIDTHS = [28, 32, 36, 42, 48];
+
+function isNarrowTefWidth(bandwidth) {
+    return deviceName === 'TEF668X' && TEF_NARROW_WIDTHS.includes(bandwidth);
+}
+
 // Module firmware snaps 'Sw' to its nearest filter, matching Bandwidth::lookup() over LITHIO_BANDWIDTH_FM
 const TEF_WIDTHS = Object.keys(FILTER_INDEX_TEF).map(Number);
 
@@ -2249,6 +2259,7 @@ function si47xxWidth(bandwidth) {
 // The width the tuner will actually use, or null while the firmware is still unknown
 function effectiveBandwidth(bandwidth) {
     if (deviceConfig === 'si47xx') return si47xxWidth(bandwidth); // Only Si47XX firmware drives this chip, and it always applies 'Sw'
+    if (isNarrowTefWidth(bandwidth)) return bandwidth;
     if (deviceConfig !== 'xdr' && !isFirmwareDetected) return null; // A declared XDR never relies on detection
     if (isModule) return nearestTefWidth(bandwidth);
     // Radio and XDR take the index, and an unlisted width falls back to filter 0
@@ -2287,7 +2298,7 @@ function sendBandwidthCommand(bandwidth, isAm) {
     }
 
     // XDR-GTK sends the index first then the Hz form, so a tuner that understands either lands on the right bandwidth
-    const sendHzForm = sendBothBandwidthCommands || (deviceConfig === 'xdr' ? XDR_SENDS_HZ_FORM : !isFirmwareDetected);
+    const sendHzForm = sendBothBandwidthCommands || isNarrowTefWidth(bandwidth) || (deviceConfig === 'xdr' ? XDR_SENDS_HZ_FORM : !isFirmwareDetected);
 
     let BWradio = bandwidth === 0 ? -1 : 0; // -1 is the protocol's adaptive filter, as XDR-GTK sends for Auto
     if (bandwidth !== 3 && bandwidth !== 0) {
@@ -2472,7 +2483,7 @@ async function startScan(command) {
                 console.log(`Sb${tuningUpperLimitScan}`);
                 console.log(`Sc${activeStepSize}`);
                 console.log(isModule && isFirmwareDetected && !sendBothBandwidthCommands ? `Sw${activeBandwidth === 3 ? 3000 : activeBandwidth * 1000}` : `Sf${BWradio}`);
-                if (sendBothBandwidthCommands || (deviceConfig === 'xdr' ? XDR_SENDS_HZ_FORM : !isFirmwareDetected)) console.log(`Sw${activeBandwidth === 3 ? 3000 : activeBandwidth * 1000}`);
+                if (sendBothBandwidthCommands || (BWradio !== null && isNarrowTefWidth(activeBandwidth)) || (deviceConfig === 'xdr' ? XDR_SENDS_HZ_FORM : !isFirmwareDetected)) console.log(`Sw${activeBandwidth === 3 ? 3000 : activeBandwidth * 1000}`);
                 console.log('S');
             }
         }
