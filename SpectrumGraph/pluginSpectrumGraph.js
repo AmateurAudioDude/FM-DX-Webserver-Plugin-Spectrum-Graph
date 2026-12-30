@@ -3440,7 +3440,7 @@ async function initializeGraph(checkIfScanningOnly = false, returnAfterAntennaCh
                 lastCompletedScanBounds = { lower: Math.min(...freqs), upper: Math.max(...freqs) };
             }
         } else {
-            getDummyData();
+            getDummyData(data);
             logInfo(`Found no data available at page load.`);
         }
     } catch (error) {
@@ -3557,7 +3557,7 @@ function outdatedAntennaScanInterval() {
     }
 }
 
-function getDummyData() {
+function getDummyData(data) {
     if (scanStatus !== 'scanning' && scanStatus !== 'rejected') dataError = true;
     let dummyFreqStart = fmLowerLimitClient;
     let dummyFreqEnd = 108;
@@ -3571,6 +3571,11 @@ function getDummyData() {
           fmLowerLimitClient = dummyFreqStart;
           dummyFreqEnd = Number(match[3]);
       }
+    }
+    // Page loaded mid-scan
+    if (data?.scanStatus === 'scanning' && Number.isFinite(data.scanLowerFreq) && Number.isFinite(data.scanUpperFreq)) {
+        dummyFreqStart = data.scanLowerFreq;
+        dummyFreqEnd = data.scanUpperFreq;
     }
     // Dummy data
     if (!sigArray || sigArray.length === 0) {
@@ -4896,7 +4901,7 @@ function drawGraph() {
     // Widen the step if labels would collide, as a range ending a step short of its bound can otherwise double their count
     const widestLabel = isLwMwBand ? String(Math.round(maxFreq * 1000)) : maxFreq.toFixed(freqStep < 0.1 ? (freqStep < 0.05 ? 3 : 2) : 1);
     const minLabelGap = ctx.measureText(widestLabel).width + 4;
-    for (const step of [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5]) {
+    for (const step of [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5, 10, 20, 50]) {
         if (step >= freqStep && step * xScale >= minLabelGap) {
             freqStep = step;
             break;
